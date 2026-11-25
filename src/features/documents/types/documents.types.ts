@@ -351,12 +351,3 @@ export interface SidebarSeriesItem {
   label: string;
   departmentId: number;
 }
-
-export interface AuditPkiPreviewRecord {
-  auditId: string;
-  eventCode: string;
-  actorUsername: string;
-  summary: string;
-  timestampLabel: string;
-  hmacVerified: boolean;
-}

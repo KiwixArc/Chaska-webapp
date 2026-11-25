@@ -29,7 +29,7 @@ function isValidStoredEntry(item: unknown): item is RecentDocumentEntry {
   const candidate = item as Partial<RecentDocumentEntry>;
   return (
     typeof candidate.documentId === 'string' &&
-    candidate.documentId.trim().length > 0 &&
+    isUuid(candidate.documentId) &&
     typeof candidate.documentCode === 'string' &&
     typeof candidate.title === 'string'
   );

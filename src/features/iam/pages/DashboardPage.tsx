@@ -18,13 +18,13 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { apiClient } from '../../../core/api/apiClient';
 import { useAuth } from '../../../core/auth/AuthProvider';
 import { CONFIDENTIALITY_META } from '../../../core/auth/policyCatalog';
 import { useAuthorizationPolicy } from '../../../core/auth/useAuthorizationPolicy';
 import { useKillAgent } from '../../../core/hardware/KillAgentProvider';
 import { useShell } from '../../../shared/components/layout/shellContextDef';
 import { DocumentPreviewModal } from '../../documents/components/DocumentPreviewModal';
-import { documentManagementMockService } from '../../documents/services/documentManagementMockService';
 import { isUuid } from '../../documents/services/documentViewerService';
 import { recordDocumentService } from '../../documents/services/recordDocumentService';
 import type {
@@ -89,13 +89,27 @@ const CONFIDENTIALITY_BADGE: Record<
   },
 };
 
+interface ImmutableAuditLogRow {
+  logId: number;
+  eventTimestamp: string;
+  actorId?: string | null;
+  actorRoles?: string | null;
+  outcome?: string | null;
+  actionPayload?: string | null;
+  resourceId?: string | null;
+  eventType?: {
+    code?: string;
+    name?: string;
+  } | null;
+}
+
 /**
  * Panel principal operativo del trabajador autenticado (`/dashboard`).
  *
  * Adapta tarjetas métricas, accesos rápidos y tabla de documentos según permisos efectivos
  * (`DOCUMENTS_SIGN`, `DOCUMENTS_REVIEW`, `DOCUMENTS_CREATE`, `AUDIT_READ`) y vista solicitada
- * (`?vista=firmar|revisar|auditoria`), combinando documentos reales del backend con historial
- * reciente local y catálogo demostrativo cuando aún no existen expedientes persistidos.
+ * (`?vista=firmar|revisar|auditoria`), consumiendo exclusivamente documentos y registros de
+ * auditoría reales del backend junto al historial reciente de UUIDs persistidos.
  */
 export const DashboardPage: React.FC = () => {
   const { session, hasPermission, hasRole } = useAuth();
@@ -122,11 +136,28 @@ export const DashboardPage: React.FC = () => {
     data: realDocuments,
     isLoading: isLoadingRealDocs,
     isFetching: isFetchingRealDocs,
+    isError: isRealDocsError,
     refetch: refetchRealDocs,
   } = useQuery({
     queryKey: ['dashboard-documents'],
     queryFn: () => recordDocumentService.getDocuments(),
     enabled: Boolean(session),
+    retry: false,
+  });
+
+  const queryParamQ = searchParams.get('q');
+  const viewMode = searchParams.get('vista');
+  const canInspectAudit = hasPermission('AUDIT_READ') || hasRole('AUDITOR');
+
+  const { data: realAuditLogs = [] } = useQuery({
+    queryKey: ['dashboard-audit-logs'],
+    queryFn: async () => {
+      const { data } = await apiClient.get<ImmutableAuditLogRow[]>('/api/v1/audit-logs', {
+        params: { limit: 50 },
+      });
+      return data;
+    },
+    enabled: Boolean(session && canInspectAudit),
     retry: false,
   });
 
@@ -149,10 +180,6 @@ export const DashboardPage: React.FC = () => {
     };
   }, []);
 
-  const queryParamQ = searchParams.get('q');
-  const viewMode = searchParams.get('vista');
-  const canInspectAudit = hasPermission('AUDIT_READ') || hasRole('AUDITOR');
-
   useEffect(() => {
     setSearchPlaceholder('Buscar expediente o documento...');
   }, [setSearchPlaceholder]);
@@ -169,21 +196,9 @@ export const DashboardPage: React.FC = () => {
   const userRecentKey = session?.accountId || session?.username || null;
 
   const liveMappedDocuments = useMemo(() => {
-    if (!session || isLoadingRealDocs) return [];
-    if (realDocuments !== undefined) {
-      return realDocuments.map(toAssignedDocumentItem);
-    }
-    const primaryDepartmentName =
-      currentUser?.departmentName || myDepartments[0]?.name || null;
-
-    return documentManagementMockService.getAssignedDocumentsForUser({
-      primaryDepartmentName,
-      businessProfileName:
-        currentUser?.businessProfileName || session.businessProfileName,
-      activeRoles: session.activeRoles,
-      activePermissions: session.activePermissions,
-    });
-  }, [session, isLoadingRealDocs, realDocuments, currentUser, myDepartments]);
+    if (!session || isLoadingRealDocs || !realDocuments) return [];
+    return realDocuments.map(toAssignedDocumentItem);
+  }, [session, isLoadingRealDocs, realDocuments]);
 
   const {
     recentDocs,
@@ -192,15 +207,12 @@ export const DashboardPage: React.FC = () => {
   } = useMemo(() => {
     void recentRevision;
     const merged = mergeRecentWithLiveDocuments(liveMappedDocuments, userRecentKey);
-    if (realDocuments !== undefined) {
-      return {
-        recentDocs: merged.recentDocs.filter((doc) => isUuid(doc.documentId)),
-        allMergedDocs: merged.allMergedDocs.filter((doc) => isUuid(doc.documentId)),
-        recentAccessMap: merged.recentAccessMap,
-      };
-    }
-    return merged;
-  }, [liveMappedDocuments, userRecentKey, recentRevision, realDocuments]);
+    return {
+      recentDocs: merged.recentDocs.filter((doc) => isUuid(doc.documentId)),
+      allMergedDocs: merged.allMergedDocs.filter((doc) => isUuid(doc.documentId)),
+      recentAccessMap: merged.recentAccessMap,
+    };
+  }, [liveMappedDocuments, userRecentKey, recentRevision]);
 
   const kpiStats = useMemo(() => {
     const pendingSignature = assignedDocuments.filter(
@@ -248,7 +260,7 @@ export const DashboardPage: React.FC = () => {
         {
           id: 'audit-verified',
           label: 'EVENTOS DE AUDITORÍA VERIFICADOS',
-          value: documentManagementMockService.getMockAuditPkiPreview().length,
+          value: realAuditLogs.length,
           valueClass: 'text-emerald-600',
           iconWrapClass: 'bg-emerald-50 border-emerald-100 text-emerald-600',
           icon: <ShieldCheck className="w-5 h-5" aria-hidden="true" />,
@@ -336,6 +348,7 @@ export const DashboardPage: React.FC = () => {
     canInspectAudit,
     isAdminViewer,
     hasPermission,
+    realAuditLogs.length,
   ]);
 
   const filteredDocuments = useMemo(() => {
@@ -399,6 +412,23 @@ export const DashboardPage: React.FC = () => {
     sortOrder,
   ]);
 
+  const auditRecords = useMemo(
+    () =>
+      canInspectAudit && viewMode === 'pki'
+        ? realAuditLogs.map((row) => ({
+            auditId: String(row.logId),
+            eventCode: row.eventType?.code || 'AUDIT_EVENT',
+            actorUsername: row.actorRoles || row.actorId || 'Sistema',
+            summary: row.actionPayload || row.eventType?.name || 'Evento registrado',
+            timestampLabel: row.eventTimestamp
+              ? new Date(row.eventTimestamp).toLocaleString('es-PE')
+              : '—',
+            outcome: row.outcome || 'SUCCESS',
+          }))
+        : [],
+    [canInspectAudit, viewMode, realAuditLogs]
+  );
+
   if (!session) return null;
 
   const displayName = currentUser?.fullName || session.fullName;
@@ -444,11 +474,6 @@ export const DashboardPage: React.FC = () => {
     confidentialityFilter !== 'ALL' ||
     statusFilter !== 'RECENT' ||
     Boolean(searchQuery.trim());
-
-  const auditRecords =
-    canInspectAudit && viewMode === 'pki'
-      ? documentManagementMockService.getMockAuditPkiPreview()
-      : [];
 
   const maxLevelMeta = CONFIDENTIALITY_META[policy.maxConfidentialityLevel];
 
@@ -756,6 +781,24 @@ export const DashboardPage: React.FC = () => {
                 <tr>
                   <td colSpan={6} className="py-10 px-5 text-center text-slate-500">
                     Cargando documentos asignados...
+                  </td>
+                </tr>
+              ) : isRealDocsError ? (
+                <tr>
+                  <td colSpan={6} className="py-10 px-5 text-center text-rose-700">
+                    <div className="flex flex-col items-center gap-2.5">
+                      <span>
+                        No se pudo consultar la bandeja documental en el servidor.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void refetchRealDocs()}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[12px] font-semibold cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Reintentar</span>
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ) : filteredDocuments.length === 0 ? (

@@ -30,8 +30,7 @@ const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Verifica si una cadena posee formato UUID v4/canónico para distinguir documentos reales
- * persistidos en el backend de elementos locales de vista previa demostrativa.
+ * Verifica si una cadena posee formato UUID v4/canónico válido para identificadores de documento.
  */
 export function isUuid(value: string | undefined | null): value is string {
   return Boolean(value && UUID_REGEX.test(value.trim()));

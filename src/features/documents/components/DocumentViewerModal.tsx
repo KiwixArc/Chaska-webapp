@@ -38,7 +38,6 @@ import type {
   DocumentConfidentiality,
   DocumentValidityStatus,
   DocumentVersionResource,
-  DocumentViewerSummaryResource,
   DocumentWorkflowStatus,
   IntegrityVerdict,
   SignatureRole,
@@ -335,138 +334,6 @@ function formatKillAgentError(err: unknown): {
   };
 }
 
-function buildFallbackSummary(
-  doc: AssignedDocumentItem,
-  currentUserFullName: string,
-  currentUserDni: string,
-  userCanSignByPolicy: boolean
-): DocumentViewerSummaryResource {
-  const isSigned = doc.status === 'SIGNED';
-  const isPendingSig = doc.status === 'PENDING_SIGNATURE';
-
-  return {
-    signatureStatus: {
-      documentId: doc.documentId,
-      documentCode: doc.documentCode,
-      versionId: doc.versionId || 'local-preview',
-      versionNumber: doc.currentVersionNumber || 1,
-      isLatestVersion: true,
-      lifecycleState: doc.status,
-      totalSlots: doc.requiresDnieSignature ? 1 : 0,
-      pendingSlots: isPendingSig ? 1 : 0,
-      completedSlots: isSigned ? 1 : 0,
-      rejectedSlots: 0,
-      currentUserCanSign: isPendingSig && userCanSignByPolicy,
-      currentUserEligibilityReason: isSigned
-        ? 'El documento ya cuenta con todas las firmas requeridas.'
-        : isPendingSig && userCanSignByPolicy
-          ? 'Tienes una firma pendiente asignada en este documento.'
-          : 'No tienes firmas pendientes asignadas en este documento.',
-      slots: doc.requiresDnieSignature
-        ? [
-            {
-              slotId: null,
-              signatureRole: 'APPROVER',
-              anchorTag: '',
-              pageNumber: 1,
-              coordinateX: null,
-              coordinateY: null,
-              width: null,
-              height: null,
-              status: isSigned ? 'COMPLETED' : 'PENDING',
-              assignedUserId: null,
-              assignedUserFullName: currentUserFullName || 'Firmante asignado',
-              assignedUserDni: currentUserDni || '---',
-              canCurrentUserSign: isPendingSig && userCanSignByPolicy,
-              eligibilityReason:
-                isPendingSig && userCanSignByPolicy
-                  ? 'Tienes una firma pendiente asignada en este documento.'
-                  : 'Firma registrada.',
-              persistedSlot: false,
-              signatureId: null,
-              signatureDate: isSigned ? new Date().toISOString() : null,
-              signerSubjectDn: isSigned ? `CN=${currentUserFullName}` : null,
-              certificateSerialNumber: null,
-              hasTsaTimestamp: isSigned,
-              officialTsaTime: isSigned ? new Date().toISOString() : null,
-              signatureRecordIntegrityValid: true,
-            },
-          ]
-        : [],
-    },
-    documentValidity: {
-      status: 'VALID',
-      lifecycleState: doc.status,
-      retentionExpiryDate: null,
-      wormRetainUntilDate: null,
-      legalHoldActive: false,
-      message: 'Documento vigente conforme a la política de retención documental.',
-    },
-    certificateValidities: isSigned
-      ? [
-          {
-            status: 'VALID',
-            subjectDn: `CN=${currentUserFullName || 'Firmante Institucional'}`,
-            issuerDn: 'CN=AC RENIEC, O=RENIEC, C=PE',
-            serialNumber: null,
-            notBefore: '2025-01-01T00:00:00',
-            notAfter: '2027-12-31T23:59:59',
-            datesValid: true,
-            revocationStatus: 'NOT_REVOKED',
-            message: 'Certificado digital vigente y validado.',
-          },
-        ]
-      : [],
-    tsaStatus: {
-      status: isSigned ? 'VERIFIED' : 'AVAILABLE',
-      enabled: true,
-      providerName: 'Autoridad de Sellado de Tiempo',
-      tsaUrl: null,
-      officialTsaTime: isSigned ? new Date().toISOString() : null,
-      serialNumber: null,
-      message: isSigned
-        ? 'Sello de tiempo oficial verificado correctamente.'
-        : 'Servicio de sello de tiempo oficial disponible para la firma.',
-    },
-    integrityComparison: {
-      documentId: doc.documentId,
-      documentCode: doc.documentCode,
-      versionId: doc.versionId || 'local-preview',
-      versionNumber: doc.currentVersionNumber || 1,
-      overallVerdict: 'INTACT',
-      overallSummary:
-        'Documento íntegro: el archivo en bóveda inmutable, las firmas y el registro de auditoría coinciden.',
-      verifiedAt: new Date().toISOString(),
-      storageVsVersionLayer: {
-        layerName: 'STORAGE_VS_VERSION',
-        status: 'INTACT',
-        expectedValue: null,
-        actualValue: null,
-        summary: 'El archivo almacenado en bóveda inmutable coincide con esta versión.',
-        details: null,
-      },
-      versionVsSignatureLayer: {
-        layerName: 'VERSION_VS_SIGNATURE',
-        status: 'INTACT',
-        expectedValue: null,
-        actualValue: null,
-        summary: isSigned
-          ? 'La firma electrónica corresponde exactamente a esta versión.'
-          : 'Sin alteraciones desde la creación de esta versión.',
-        details: null,
-      },
-      auditTrailHmacLayer: {
-        layerName: 'AUDIT_TRAIL_HMAC',
-        status: 'INTACT',
-        expectedValue: null,
-        actualValue: null,
-        summary: 'El registro de auditoría confirma la custodia inmutable.',
-        details: null,
-      },
-    },
-  };
-}
-
 /**
  * Visor PDF inmutable y consola de verificación criptográfica PAdES-LTV / ABAC.
  *
@@ -477,7 +344,6 @@ function buildFallbackSummary(
  * - Flujo de firma electrónica con DNIe 3.0 en 3 pasos: `prepareDigitalSignature` ->
  *   `KillAgentProvider.signDocumentDigest` (PIN nativo) -> `executeDigitalSignature`.
  * - Creación/rechazo de espacios de firma (`SignatureSlot`) y carga de nuevas versiones ({@link UploadDocumentModal}).
- * - Respaldo de vista previa demostrativa cuando `documentId` no es un UUID persistido.
  */
 export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
   document,
@@ -668,17 +534,9 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
   }, [pdfUrl]);
 
   const viewerSummary = useMemo(() => {
-    if (!caps.canView) return null;
-    if (isRealDocument) {
-      return summaryQuery.data ?? null;
-    }
-    return buildFallbackSummary(
-      document,
-      session?.fullName || session?.username || '',
-      session?.documentNumber || '',
-      caps.canSign
-    );
-  }, [caps.canView, caps.canSign, isRealDocument, summaryQuery.data, document, session]);
+    if (!caps.canView || !isRealDocument) return null;
+    return summaryQuery.data ?? null;
+  }, [caps.canView, isRealDocument, summaryQuery.data]);
 
   const effectiveState: DocumentWorkflowStatus =
     viewerSummary?.signatureStatus.lifecycleState ??
@@ -1047,6 +905,9 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
     versionsQuery.error ?? summaryQuery.error ?? pdfBlobQuery.error ?? null;
 
   const errorMessage = useMemo(() => {
+    if (!isRealDocument) {
+      return 'El identificador del documento no corresponde a un registro válido del sistema.';
+    }
     if (!caps.canView) {
       return (
         caps.restrictionReason ||
@@ -1062,7 +923,7 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
         : 'Ocurrió un error al cargar el documento y sus verificaciones.';
     }
     return null;
-  }, [caps.canView, caps.restrictionReason, noVersionsUploadedError, queryError]);
+  }, [isRealDocument, caps.canView, caps.restrictionReason, noVersionsUploadedError, queryError]);
 
   const signatureStatus = viewerSummary?.signatureStatus ?? null;
   const firstEligiblePendingSlot = useMemo(
@@ -1530,85 +1391,15 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
               />
             </div>
           ) : (
-            /* Vista previa institucional cuando el documento proviene de datos locales sin PDF binario */
-            <div
-              className="relative bg-white text-slate-800 rounded-lg shadow-2xl border border-slate-700/40 overflow-hidden p-8 sm:p-12 transition-all"
-              style={{
-                width: `${Math.round((780 * zoom) / 100)}px`,
-                maxWidth: '100%',
-                minHeight: '780px',
-              }}
-            >
-              <div className="relative z-10 space-y-6">
-                <div className="flex items-start justify-between gap-4 pb-5 border-b border-slate-200">
-                  <div>
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                      Documento Institucional
-                    </div>
-                    <h3 className="mt-1 text-[19px] font-bold text-slate-900">
-                      {document.title}
-                    </h3>
-                    <p className="mt-1 text-[12.5px] text-slate-500">
-                      {document.seriesName} · {document.departmentName}
-                    </p>
-                  </div>
-                  <div className="text-right shrink-0 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
-                    <div className="text-[10px] font-bold uppercase text-slate-400">
-                      Código
-                    </div>
-                    <div className="font-mono text-[12.5px] font-bold text-slate-800">
-                      {document.documentCode}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-3 text-[13.5px] leading-relaxed text-slate-700">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Contenido y Resumen Ejecutivo
-                  </div>
-                  <p>{document.summary}</p>
-                  <p className="text-slate-500 text-[12.5px]">
-                    Expediente asociado: <strong>{document.expedientCode}</strong> —{' '}
-                    {document.expedientTitle}
-                  </p>
-                </div>
-
-                {viewerSummary && viewerSummary.signatureStatus.slots.length > 0 && (
-                  <div className="pt-6 border-t border-slate-200">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-3">
-                      Constancia de Firmas
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {viewerSummary.signatureStatus.slots.map((slot, idx) => (
-                        <div
-                          key={slot.slotId || idx}
-                          className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 text-[12px]"
-                        >
-                          <div className="font-bold text-slate-800">
-                            {slot.assignedUserFullName || 'Firmante asignado'}
-                          </div>
-                          <div className="text-slate-500 text-[11px] mt-0.5">
-                            {SIGNATURE_ROLE_LABELS[slot.signatureRole] ||
-                              slot.signatureRole}
-                          </div>
-                          <div className="mt-2 inline-flex items-center px-2 py-0.5 rounded-full border text-[10.5px] font-semibold bg-white text-slate-700 border-slate-200">
-                            {SLOT_STATUS_META[slot.status].label}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <DocumentWatermarkOverlay
-                fullName={session?.fullName || ''}
-                username={session?.username || ''}
-                documentNumber={session?.documentNumber || ''}
-                documentCode={document.documentCode}
-                expedientCode={document.expedientCode}
-                confidentiality={effectiveConfidentiality}
-              />
+            <div className="my-auto max-w-md w-full rounded-2xl bg-white text-slate-800 border border-slate-200 shadow-xl p-6 text-center space-y-2">
+              <FileText className="w-8 h-8 text-slate-400 mx-auto" aria-hidden="true" />
+              <h3 className="text-[15px] font-bold text-slate-900">
+                Documento binario no disponible
+              </h3>
+              <p className="text-[13px] text-slate-600">
+                No se encontró un archivo PDF asociado a esta versión en el almacenamiento
+                institucional.
+              </p>
             </div>
           )}
         </div>
