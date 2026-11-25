@@ -10,6 +10,13 @@ import { useCurrentUserProfile } from '../../../features/organization/hooks/useO
 import { getPrimaryRoleLabel, getUserInitials } from '../../utils/userDisplay';
 import { useShell } from './shellContextDef';
 
+/**
+ * Barra superior fija (`sticky top-0`) del espacio autenticado {@link AppShell}.
+ *
+ * Integra el botón de drawer móvil, buscador global sincronizado con `ShellProvider`,
+ * indicador en vivo de estado del DNIe 3.0 (`useKillAgent`), badge de nivel ABAC máximo
+ * con acceso a {@link AuthorizationPolicyModal}, perfil del trabajador y cierre de sesión seguro.
+ */
 export const AppToolbar: React.FC = () => {
   const { session, logout } = useAuth();
   const policy = useAuthorizationPolicy();
@@ -34,7 +41,11 @@ export const AppToolbar: React.FC = () => {
     currentUser?.businessProfileName ||
     session.businessProfileName ||
     getPrimaryRoleLabel(session.activeRoles);
-  const initials = getUserInitials(displayName);
+  const initials = getUserInitials(
+    displayName,
+    currentUser?.firstNames,
+    currentUser?.lastNames
+  );
   const abacMeta = CONFIDENTIALITY_META[policy.maxConfidentialityLevel];
   const activeReaderName =
     hardwareStatus.readerName || session.readerName || null;

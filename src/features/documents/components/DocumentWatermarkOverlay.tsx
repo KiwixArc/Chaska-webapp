@@ -1,6 +1,9 @@
 import React, { useMemo } from 'react';
 import type { DocumentConfidentiality } from '../types/documents.types';
 
+/**
+ * Props de la capa de marca de agua dinámica {@link DocumentWatermarkOverlay}.
+ */
 interface DocumentWatermarkOverlayProps {
   fullName: string;
   username: string;
@@ -17,6 +20,11 @@ const WATERMARK_PREFIX: Record<DocumentConfidentiality, string> = {
   RESTRICTED: 'RESTRINGIDO',
 };
 
+/**
+ * Capa visual no interactiva (`pointer-events-none`) superpuesta sobre el visor PDF.
+ * Proyecta una grilla diagonal con nivel de confidencialidad, nombre completo, DNI del lector,
+ * marca temporal local y código del documento/expediente para disuadir capturas o filtraciones.
+ */
 export const DocumentWatermarkOverlay: React.FC<DocumentWatermarkOverlayProps> = ({
   fullName,
   username,

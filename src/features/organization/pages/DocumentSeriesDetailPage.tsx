@@ -40,6 +40,13 @@ function formatRetentionDateEs(value: string | null | undefined): string {
   });
 }
 
+/**
+ * Página de detalle de una Serie Documental (`/series/:seriesId`).
+ *
+ * Muestra metadatos archivísticos ISO 15489 (código de serie, valor documental, plazo de retención),
+ * filtra sus expedientes asociados por estado (`OPEN` / `FINISHED`) y búsqueda local, permite
+ * abrir nuevos expedientes mediante {@link NewExpedientModal} y cerrar expedientes vigentes.
+ */
 export const DocumentSeriesDetailPage: React.FC = () => {
   const { seriesId } = useParams<{ seriesId: string }>();
   const navigate = useNavigate();
@@ -306,11 +313,16 @@ export const DocumentSeriesDetailPage: React.FC = () => {
 
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative">
+              <label htmlFor="series-expedient-search" className="sr-only">
+                Buscar expediente por código o título
+              </label>
               <Search
                 className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                 aria-hidden="true"
               />
               <input
+                id="series-expedient-search"
+                name="expedientSearch"
                 type="search"
                 value={localSearch}
                 onChange={(e) => setLocalSearch(e.target.value)}
@@ -319,7 +331,12 @@ export const DocumentSeriesDetailPage: React.FC = () => {
               />
             </div>
 
+            <label htmlFor="series-expedient-status-filter" className="sr-only">
+              Filtrar por estado de expediente
+            </label>
             <select
+              id="series-expedient-status-filter"
+              name="expedientStatusFilter"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
               aria-label="Filtrar por estado de expediente"
@@ -365,7 +382,26 @@ export const DocumentSeriesDetailPage: React.FC = () => {
                 ) : filteredExpedients.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="py-10 px-5 text-center text-slate-500">
-                      No hay expedientes registrados en esta serie documental.
+                      {expedients.length === 0 ? (
+                        'No hay expedientes registrados en esta serie documental.'
+                      ) : (
+                        <div className="flex flex-col items-center gap-2">
+                          <span>
+                            No se encontraron expedientes que coincidan con los filtros
+                            aplicados.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLocalSearch('');
+                              setStatusFilter('ALL');
+                            }}
+                            className="text-[12px] font-semibold text-blue-600 hover:text-blue-700 underline cursor-pointer"
+                          >
+                            Limpiar filtros
+                          </button>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ) : (

@@ -50,11 +50,19 @@ import { DocumentWatermarkOverlay } from './DocumentWatermarkOverlay';
 import { UploadDocumentModal, type VersionUploadTarget } from './UploadDocumentModal';
 import { recordRecentDocument } from '../utils/recentDocumentsStorage';
 
+/**
+ * Props públicas del visor documental e inspector PKI {@link DocumentViewerModal}.
+ */
 export interface DocumentViewerModalProps {
+  /** Documento seleccionado a inspeccionar; si es `null` el modal no se renderiza. */
   document: AssignedDocumentItem | null;
+  /** Versión específica a preseleccionar al abrir el visor (por defecto la última versión). */
   versionId?: string;
+  /** Indicador heredado de capacidad de firma; el visor evalúa el permiso efectivo vía ABAC. */
   canSign?: boolean;
+  /** Estado externo de tarjeta lista; se combina con `useKillAgent().isCardReady`. */
   isCardReady?: boolean;
+  /** Callback de cierre del modal (botón cerrar o tecla `Escape`). */
   onClose: () => void;
 }
 
@@ -459,6 +467,18 @@ function buildFallbackSummary(
   };
 }
 
+/**
+ * Visor PDF inmutable y consola de verificación criptográfica PAdES-LTV / ABAC.
+ *
+ * Orquesta:
+ * - Carga de historial de versiones (`getDocumentVersions`), resumen PKI (`getViewerSummary`)
+ *   y binario PDF protegido (`getDocumentContentBlob` con `X-Target-Sensitivity` y soporte 428 Step-Up).
+ * - Marca de agua dinámica de trazabilidad ({@link DocumentWatermarkOverlay}) sobre el lienzo PDF.
+ * - Flujo de firma electrónica con DNIe 3.0 en 3 pasos: `prepareDigitalSignature` ->
+ *   `KillAgentProvider.signDocumentDigest` (PIN nativo) -> `executeDigitalSignature`.
+ * - Creación/rechazo de espacios de firma (`SignatureSlot`) y carga de nuevas versiones ({@link UploadDocumentModal}).
+ * - Respaldo de vista previa demostrativa cuando `documentId` no es un UUID persistido.
+ */
 export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
   document,
   versionId,

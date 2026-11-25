@@ -29,6 +29,10 @@ export type {
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * Verifica si una cadena posee formato UUID v4/canónico para distinguir documentos reales
+ * persistidos en el backend de elementos locales de vista previa demostrativa.
+ */
 export function isUuid(value: string | undefined | null): value is string {
   return Boolean(value && UUID_REGEX.test(value.trim()));
 }
@@ -83,7 +87,14 @@ function normalizeBlobApiError(err: unknown): never {
   throw err;
 }
 
+/**
+ * Servicio REST para el visor documental, verificación de integridad multicapa y flujo de firma PAdES-LTV.
+ *
+ * Todas las operaciones propagan `targetSensitivity` (`X-Target-Sensitivity`) hacia `apiClient`
+ * para activar las políticas ABAC y el reintento automático Step-Up PIN (HTTP 428) en documentos `RESTRICTED`.
+ */
 export const documentViewerService = {
+  /** Lista las versiones físicas de un documento (`GET /api/v1/documents/{documentId}/versions`). */
   async getDocumentVersions(
     documentId: string,
     confidentiality?: DocumentConfidentiality
@@ -97,6 +108,7 @@ export const documentViewerService = {
     return response.data;
   },
 
+  /** Obtiene el resumen de firmas, validez, certificado, TSA e integridad (`GET /api/v1/document-versions/{versionId}/viewer-summary`). */
   async getViewerSummary(
     versionId: string,
     certificatePem?: string,
@@ -112,6 +124,7 @@ export const documentViewerService = {
     return response.data;
   },
 
+  /** Descarga el flujo binario PDF para visualización embebida o descarga directa (`GET /api/v1/documents/{documentId}/versions/{versionId}/content`). */
   async getDocumentContentBlob(
     documentId: string,
     versionId: string,
@@ -136,6 +149,7 @@ export const documentViewerService = {
     }
   },
 
+  /** Lista colaboradores elegibles para asignar espacios de firma (`GET /api/v1/document-versions/{versionId}/eligible-signers`). */
   async getEligibleSigners(
     versionId: string,
     confidentiality?: DocumentConfidentiality
@@ -149,6 +163,7 @@ export const documentViewerService = {
     return Array.isArray(response.data) ? response.data : [];
   },
 
+  /** Crea un espacio de firma (`SignatureSlot`) en una versión (`POST /api/v1/document-versions/{versionId}/signature-slots`). */
   async createSignatureSlot(
     versionId: string,
     payload: CreateSignatureSlotRequest,
@@ -164,6 +179,7 @@ export const documentViewerService = {
     return response.data;
   },
 
+  /** Prepara el digest PAdES-LTV de la versión antes de invocar al chip DNIe vía `KILLAgent` (`POST .../signatures/prepare`). */
   async prepareDigitalSignature(
     versionId: string,
     payload: PrepareDigitalSignatureRequest,
@@ -179,6 +195,7 @@ export const documentViewerService = {
     return response.data;
   },
 
+  /** Registra el criptograma PKCS#11 y certificado X.509 firmados por `KILLAgent` (`POST .../signatures`). */
   async executeDigitalSignature(
     versionId: string,
     payload: RegisterDigitalSignatureRequest,
@@ -194,6 +211,7 @@ export const documentViewerService = {
     return response.data;
   },
 
+  /** Rechaza un espacio de firma pendiente registrando el motivo en auditoría (`POST .../signature-slots/{slotId}/reject`). */
   async rejectSignatureSlot(
     versionId: string,
     slotId: string,

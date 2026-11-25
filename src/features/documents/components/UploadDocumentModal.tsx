@@ -24,6 +24,10 @@ import type {
 import { toAssignedDocumentItem } from '../utils/documentMappers';
 import { recordRecentDocument } from '../utils/recentDocumentsStorage';
 
+/**
+ * Metadatos mínimos de un documento existente cuando {@link UploadDocumentModal}
+ * opera en modo carga de nueva versión (`POST /api/v1/documents/{documentId}/versions`).
+ */
 export interface VersionUploadTarget {
   documentId: string;
   documentCode: string;
@@ -33,6 +37,9 @@ export interface VersionUploadTarget {
   expedientId?: string;
 }
 
+/**
+ * Props del modal de carga de documentos PDF y nuevas versiones {@link UploadDocumentModal}.
+ */
 interface UploadDocumentModalProps {
   isOpen: boolean;
   expedient?: ExpedientResource | null;
@@ -55,6 +62,14 @@ function isPdfFile(file: File): boolean {
   );
 }
 
+/**
+ * Modal dual para registrar un nuevo documento PDF dentro de un expediente o subir una nueva versión
+ * inmutable de un documento existente.
+ *
+ * Restringe los niveles de confidencialidad seleccionables según `policy.allowedConfidentialityLevels`,
+ * valida formato PDF no vacío (Drag & Drop o selector), envía `multipart/form-data` con cabecera
+ * ABAC `X-Target-Sensitivity` e invalida las cachés de React Query y documentos recientes.
+ */
 export const UploadDocumentModal: React.FC<UploadDocumentModalProps> = ({
   isOpen,
   expedient = null,

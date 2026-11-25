@@ -51,11 +51,20 @@ import type { UserResource } from '../types/organization.types';
 type ActivePersonnelTab = 'DIRECTORY' | 'INVITATIONS' | 'PROFILES_CATALOG';
 type StatusFilter = 'ALL' | 'ACTIVE' | 'INACTIVE';
 
+/**
+ * Centro de Gestión de Personal, Invitaciones y Catálogo de Cargos (`/personal`).
+ *
+ * Estructura la operación de RR.HH. y Administración en 3 pestañas:
+ * - `DIRECTORY`: directorio institucional con filtros por búsqueda global, departamento, cargo y estado,
+ *   edición vía {@link ManageCollaboratorModal} y activación/desactivación de cuentas (`ACCOUNTS_CREATE`).
+ * - `INVITATIONS`: seguimiento de enlaces de incorporación de 12 horas vigentes/expirados/usados.
+ * - `PROFILES_CATALOG`: consulta de cargos (`BusinessProfile`), roles y matriz de políticas ABAC.
+ */
 export const PersonnelManagementPage: React.FC = () => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const policy = useAuthorizationPolicy();
-  const { searchQuery, setSearchPlaceholder } = useShell();
+  const { searchQuery, setSearchQuery, setSearchPlaceholder } = useShell();
 
   const {
     data: allUsers = [],
@@ -126,7 +135,6 @@ export const PersonnelManagementPage: React.FC = () => {
         user.documentNumber.toLowerCase().includes(query) ||
         user.username.toLowerCase().includes(query) ||
         user.email.toLowerCase().includes(query) ||
-        (user.businessProfileName || '').toLowerCase().includes(query) ||
         (user.departmentName || '').toLowerCase().includes(query)
       );
     });
@@ -138,6 +146,29 @@ export const PersonnelManagementPage: React.FC = () => {
     departmentFilter,
     profileFilter,
   ]);
+
+  const hasDirectoryFilters =
+    Boolean(localSearch.trim()) ||
+    Boolean(searchQuery.trim()) ||
+    departmentFilter !== 'ALL' ||
+    profileFilter !== 'ALL' ||
+    statusFilter !== 'ALL';
+
+  const handleClearDirectoryFilters = () => {
+    setLocalSearch('');
+    setSearchQuery('');
+    setDepartmentFilter('ALL');
+    setProfileFilter('ALL');
+    setStatusFilter('ALL');
+  };
+
+  const activeManagedCollaborator = useMemo(() => {
+    if (!managedCollaborator) return null;
+    return (
+      allUsers.find((u) => u.userId === managedCollaborator.userId) ??
+      managedCollaborator
+    );
+  }, [allUsers, managedCollaborator]);
 
   const activeUsersCount = useMemo(
     () => allUsers.filter((u) => u.isActive).length,
@@ -401,11 +432,16 @@ export const PersonnelManagementPage: React.FC = () => {
           {activeTab === 'DIRECTORY' && (
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
+                <label htmlFor="personnel-search" className="sr-only">
+                  Buscar trabajador
+                </label>
                 <Search
                   className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                   aria-hidden="true"
                 />
                 <input
+                  id="personnel-search"
+                  name="personnelSearch"
                   type="search"
                   value={localSearch}
                   onChange={(e) => setLocalSearch(e.target.value)}
@@ -414,7 +450,12 @@ export const PersonnelManagementPage: React.FC = () => {
                 />
               </div>
 
+              <label htmlFor="personnel-department-filter" className="sr-only">
+                Filtrar por departamento
+              </label>
               <select
+                id="personnel-department-filter"
+                name="departmentFilter"
                 value={departmentFilter}
                 onChange={(e) => setDepartmentFilter(e.target.value)}
                 aria-label="Filtrar por departamento"
@@ -428,7 +469,12 @@ export const PersonnelManagementPage: React.FC = () => {
                 ))}
               </select>
 
+              <label htmlFor="personnel-profile-filter" className="sr-only">
+                Filtrar por cargo
+              </label>
               <select
+                id="personnel-profile-filter"
+                name="profileFilter"
                 value={profileFilter}
                 onChange={(e) => setProfileFilter(e.target.value)}
                 aria-label="Filtrar por cargo"
@@ -442,7 +488,12 @@ export const PersonnelManagementPage: React.FC = () => {
                 ))}
               </select>
 
+              <label htmlFor="personnel-status-filter" className="sr-only">
+                Filtrar por estado
+              </label>
               <select
+                id="personnel-status-filter"
+                name="statusFilter"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
                 aria-label="Filtrar por estado"
@@ -492,7 +543,20 @@ export const PersonnelManagementPage: React.FC = () => {
                   ) : filteredUsers.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-10 px-5 text-center text-slate-500">
-                        No se encontraron trabajadores con los criterios de búsqueda.
+                        <div className="flex flex-col items-center gap-2">
+                          <span>
+                            No se encontraron trabajadores con los criterios de búsqueda.
+                          </span>
+                          {hasDirectoryFilters && (
+                            <button
+                              type="button"
+                              onClick={handleClearDirectoryFilters}
+                              className="text-[12px] font-semibold text-blue-600 hover:text-blue-700 underline cursor-pointer"
+                            >
+                              Limpiar filtros
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ) : (
@@ -527,7 +591,11 @@ export const PersonnelManagementPage: React.FC = () => {
                           <td className="py-3.5 px-5">
                             <div className="flex items-center gap-3">
                               <span className="w-9 h-9 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-[11.5px] font-bold flex items-center justify-center shrink-0">
-                                {getUserInitials(user.fullName)}
+                                {getUserInitials(
+                                  user.fullName,
+                                  user.firstNames,
+                                  user.lastNames
+                                )}
                               </span>
                               <div className="min-w-0">
                                 <div className="font-semibold text-slate-900 truncate">
@@ -945,10 +1013,15 @@ export const PersonnelManagementPage: React.FC = () => {
         )}
       </div>
 
-      {managedCollaborator && (
+      {activeManagedCollaborator && (
         <ManageCollaboratorModal
-          collaborator={managedCollaborator}
+          collaborator={activeManagedCollaborator}
           initialTab={manageInitialTab}
+          onUpdated={(updated) => {
+            if (updated) {
+              setManagedCollaborator(updated);
+            }
+          }}
           onClose={() => setManagedCollaborator(null)}
         />
       )}

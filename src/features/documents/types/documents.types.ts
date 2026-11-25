@@ -1,5 +1,12 @@
+/**
+ * Contratos de tipos TypeScript para Gestión Documental (ISO 15489 / ISO 23081),
+ * Versionado inmutable MinIO WORM, Espacios de Firma PAdES-LTV y Verificación Multicapa.
+ */
+
+/** Nivel de confidencialidad ABAC asignado a un documento o versión. */
 export type DocumentConfidentiality = 'PUBLIC' | 'INTERNAL' | 'CONFIDENTIAL' | 'RESTRICTED';
 
+/** Estado del ciclo de vida archivístico y de firma de una versión documental. */
 export type DocumentWorkflowStatus =
   | 'PENDING_SIGNATURE'
   | 'IN_REVIEW'
@@ -8,12 +15,16 @@ export type DocumentWorkflowStatus =
   | 'ARCHIVED'
   | 'DEEP_ARCHIVED';
 
+/** Alias semántico de {@link DocumentWorkflowStatus} alineado al dominio `documentmanagement`. */
 export type DocumentLifecycleState = DocumentWorkflowStatus;
 
+/** Clasificación del valor documental ISO 15489 de una serie. */
 export type DocumentaryValue = 'LEGAL_FINANCIAL' | 'TECHNICAL_OPERATIVE' | 'ADMINISTRATIVE_HR';
 
+/** Rol funcional dentro de un flujo de firma electrónica (`SignatureSlot`). */
 export type SignatureRole = 'AUTHOR' | 'REVIEWER' | 'APPROVER';
 
+/** Modelo normalizado de documento utilizado en bandejas del Dashboard, recientes y visor modal. */
 export interface AssignedDocumentItem {
   documentId: string;
   versionId?: string;
@@ -40,6 +51,7 @@ export interface AssignedDocumentItem {
   signersSummary?: string | null;
 }
 
+/** Versión física inmutable custodiada en MinIO WORM (`DocumentVersion`). */
 export interface DocumentVersionResource {
   versionId: string;
   documentId: string;
@@ -61,6 +73,7 @@ export interface DocumentVersionResource {
   createdAt: string;
 }
 
+/** Metadatos descriptivos y técnicos ISO 23081 extraídos del PDF (`DocumentMetadata`). */
 export interface DocumentMetadataResource {
   metadataId: string;
   title: string;
@@ -79,6 +92,7 @@ export interface DocumentMetadataResource {
   pageCount: number | null;
 }
 
+/** Agregado administrativo `RecordDocument` devuelto por `/api/v1/documents`. */
 export interface RecordDocumentResource {
   documentId: string;
   documentCode: string;
@@ -107,6 +121,7 @@ export interface RecordDocumentResource {
   signersSummary?: string | null;
 }
 
+/** Carga útil `multipart/form-data` para registrar un documento inicial en un expediente. */
 export interface UploadDocumentPayload {
   file: File;
   expedientId: string;
@@ -116,6 +131,7 @@ export interface UploadDocumentPayload {
   confidentiality?: DocumentConfidentiality;
 }
 
+/** Carga útil para incorporar una nueva versión PDF a un documento existente. */
 export interface UploadNewVersionPayload {
   documentId: string;
   file: File;
@@ -290,6 +306,7 @@ export interface DocumentIntegrityComparisonResource {
   auditTrailHmacLayer: IntegrityLayerResource;
 }
 
+/** Resumen consolidado de verificación PKI, vigencia, TSA e integridad del visor (`/viewer-summary`). */
 export interface DocumentViewerSummaryResource {
   signatureStatus: DocumentSignatureStatusResource;
   documentValidity: DocumentValidityResource;
@@ -300,6 +317,7 @@ export interface DocumentViewerSummaryResource {
 
 export type DocumentViewerSummaryResponse = DocumentViewerSummaryResource;
 
+/** Representación de serie documental para vistas de detalle y catálogo local de respaldo. */
 export interface DocumentSeriesItem {
   seriesId: string;
   documentSeriesId?: string;

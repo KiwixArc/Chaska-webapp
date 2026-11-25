@@ -429,7 +429,18 @@ const IT_SECURITY_SERIES: DocumentSeriesItem[] = [
   },
 ];
 
+/**
+ * Catálogo demostrativo local y proveedor de respaldo (fallback) para gestión documental.
+ *
+ * Propósito arquitectónico:
+ * - Suministra documentos, series documentales, expedientes virtuales y registros de auditoría PKI
+ *   de ejemplo cuando el entorno aún no tiene documentos reales persistidos en el backend o durante
+ *   vistas previas locales sin UUID real (`!isUuid(documentId)`).
+ * - Adapta el catálogo de muestra según el departamento o perfil institucional del usuario
+ *   (ej. contexto RR.HH. vs. Administración General/Operaciones).
+ */
 export const documentManagementMockService = {
+  /** Retorna documentos de muestra contextualizados por departamento o perfil de cargo. */
   getAssignedDocumentsForUser(params: {
     primaryDepartmentName?: string | null;
     businessProfileName?: string | null;
@@ -453,6 +464,7 @@ export const documentManagementMockService = {
     return isHrContext ? HR_DOCUMENTS : GENERAL_INSTITUTIONAL_DOCUMENTS;
   },
 
+  /** Retorna series documentales demostrativas acordes al departamento indicado. */
   getSeriesForDepartment(department: DepartmentResource): DocumentSeriesItem[] {
     if (
       matchesArea(department.name, [
@@ -506,6 +518,7 @@ export const documentManagementMockService = {
     ];
   },
 
+  /** Genera accesos rápidos de series para el menú lateral cuando no hay series reales cargadas. */
   getSidebarSeriesForUser(departments: DepartmentResource[]): SidebarSeriesItem[] {
     const primaryDept = departments[0];
     if (!primaryDept) {
@@ -526,6 +539,7 @@ export const documentManagementMockService = {
       }));
   },
 
+  /** Retorna expedientes virtuales de respaldo cuando la API no devuelve expedientes reales. */
   getVirtualExpedientsForUser(departments: DepartmentResource[]): VirtualExpedientSummary[] {
     const primaryDept = departments[0];
     if (
@@ -587,6 +601,7 @@ export const documentManagementMockService = {
     ];
   },
 
+  /** Retorna eventos de auditoría PKI simulados para previsualización en el panel de auditoría. */
   getMockAuditPkiPreview(): AuditPkiPreviewRecord[] {
     return [
       {

@@ -16,11 +16,23 @@ import {
 } from './policyCatalog';
 import { useAuthorizationPolicy } from './useAuthorizationPolicy';
 
+/**
+ * Props del modal {@link AuthorizationPolicyModal}.
+ */
 interface AuthorizationPolicyModalProps {
+  /** Controla si el diálogo modal se encuentra visible. */
   isOpen: boolean;
+  /** Callback ejecutado al cerrar el modal mediante botón, backdrop o botón inferior. */
   onClose: () => void;
 }
 
+/**
+ * Modal de inspección de la Ficha de Autorización del Trabajador ("Permisos de mi Cargo").
+ *
+ * Consume {@link useAuthorizationPolicy} para mostrar de forma transparente el `BusinessProfile` activo,
+ * la escala de confidencialidad habilitada (`PUBLIC`..`RESTRICTED`), las funciones/roles asignados,
+ * las capacidades atómicas traducidas al español y el alcance departamental efectivo.
+ */
 export const AuthorizationPolicyModal: React.FC<AuthorizationPolicyModalProps> = ({
   isOpen,
   onClose,

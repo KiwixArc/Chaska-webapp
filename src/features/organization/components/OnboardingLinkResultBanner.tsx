@@ -6,10 +6,17 @@ import {
   formatInvitationExpiry,
 } from '../utils/onboardingUtils';
 
+/**
+ * Props del banner de resultado de invitación {@link OnboardingLinkResultBanner}.
+ */
 interface OnboardingLinkResultBannerProps {
   invitation: AccountOnboardingInvitationResource;
 }
 
+/**
+ * Banner reutilizable que presenta la URL única de auto-activación de cuenta (vigencia 12 horas)
+ * emitida por RR.HH., junto con botón de copiado al portapapeles (con fallback clásico) y enlace directo.
+ */
 export const OnboardingLinkResultBanner: React.FC<OnboardingLinkResultBannerProps> = ({
   invitation,
 }) => {

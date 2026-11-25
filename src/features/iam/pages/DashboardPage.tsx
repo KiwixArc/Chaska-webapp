@@ -89,6 +89,14 @@ const CONFIDENTIALITY_BADGE: Record<
   },
 };
 
+/**
+ * Panel principal operativo del trabajador autenticado (`/dashboard`).
+ *
+ * Adapta tarjetas métricas, accesos rápidos y tabla de documentos según permisos efectivos
+ * (`DOCUMENTS_SIGN`, `DOCUMENTS_REVIEW`, `DOCUMENTS_CREATE`, `AUDIT_READ`) y vista solicitada
+ * (`?vista=firmar|revisar|auditoria`), combinando documentos reales del backend con historial
+ * reciente local y catálogo demostrativo cuando aún no existen expedientes persistidos.
+ */
 export const DashboardPage: React.FC = () => {
   const { session, hasPermission, hasRole } = useAuth();
   const policy = useAuthorizationPolicy();
@@ -112,6 +120,7 @@ export const DashboardPage: React.FC = () => {
   const { data: allDepartments = [] } = useAllDepartments(isAdminViewer);
   const {
     data: realDocuments,
+    isLoading: isLoadingRealDocs,
     isFetching: isFetchingRealDocs,
     refetch: refetchRealDocs,
   } = useQuery({
@@ -160,8 +169,8 @@ export const DashboardPage: React.FC = () => {
   const userRecentKey = session?.accountId || session?.username || null;
 
   const liveMappedDocuments = useMemo(() => {
-    if (!session) return [];
-    if (realDocuments && realDocuments.length > 0) {
+    if (!session || isLoadingRealDocs) return [];
+    if (realDocuments !== undefined) {
       return realDocuments.map(toAssignedDocumentItem);
     }
     const primaryDepartmentName =
@@ -174,7 +183,7 @@ export const DashboardPage: React.FC = () => {
       activeRoles: session.activeRoles,
       activePermissions: session.activePermissions,
     });
-  }, [session, realDocuments, currentUser, myDepartments]);
+  }, [session, isLoadingRealDocs, realDocuments, currentUser, myDepartments]);
 
   const {
     recentDocs,
@@ -182,8 +191,16 @@ export const DashboardPage: React.FC = () => {
     recentAccessMap,
   } = useMemo(() => {
     void recentRevision;
-    return mergeRecentWithLiveDocuments(liveMappedDocuments, userRecentKey);
-  }, [liveMappedDocuments, userRecentKey, recentRevision]);
+    const merged = mergeRecentWithLiveDocuments(liveMappedDocuments, userRecentKey);
+    if (realDocuments !== undefined) {
+      return {
+        recentDocs: merged.recentDocs.filter((doc) => isUuid(doc.documentId)),
+        allMergedDocs: merged.allMergedDocs.filter((doc) => isUuid(doc.documentId)),
+        recentAccessMap: merged.recentAccessMap,
+      };
+    }
+    return merged;
+  }, [liveMappedDocuments, userRecentKey, recentRevision, realDocuments]);
 
   const kpiStats = useMemo(() => {
     const pendingSignature = assignedDocuments.filter(
@@ -614,9 +631,14 @@ export const DashboardPage: React.FC = () => {
 
             <div className="flex flex-wrap items-center gap-2.5">
               {/* Filtro de nivel de acceso */}
-              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50/60 text-[12.5px] text-slate-700">
+              <label
+                htmlFor="dashboard-confidentiality-filter"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50/60 text-[12.5px] text-slate-700"
+              >
                 <span className="text-slate-500 font-medium">Nivel de Acceso:</span>
                 <select
+                  id="dashboard-confidentiality-filter"
+                  name="confidentialityFilter"
                   value={confidentialityFilter}
                   onChange={(e) =>
                     setConfidentialityFilter(e.target.value as ConfidentialityFilter)
@@ -683,13 +705,9 @@ export const DashboardPage: React.FC = () => {
               <span className="font-semibold text-slate-500 mr-1">Estado:</span>
               {(
                 [
-                  { id: 'RECENT', label: 'Recientes' },
-                  { id: 'PENDING_ACTIVE', label: 'Pendientes Activos' },
                   { id: 'PENDING_SIGNATURE', label: 'Solo Firma' },
                   { id: 'IN_REVIEW', label: 'En Revisión' },
-                  { id: 'DRAFT', label: 'Borradores' },
-                  { id: 'SIGNED', label: 'Firmados' },
-                  { id: 'ALL', label: 'Todos' },
+                  { id: 'ARCHIVED', label: 'Archivados' },
                 ] as const
               ).map((option) => (
                 <button
@@ -734,23 +752,64 @@ export const DashboardPage: React.FC = () => {
             </thead>
 
             <tbody className="divide-y divide-slate-100 text-[13px]">
-              {filteredDocuments.length === 0 ? (
+              {isLoadingRealDocs ? (
                 <tr>
                   <td colSpan={6} className="py-10 px-5 text-center text-slate-500">
-                    <div className="flex flex-col items-center gap-2">
-                      <span>
-                        No se encontraron documentos que coincidan con los criterios aplicados.
-                      </span>
-                      {statusFilter !== 'ALL' && assignedDocuments.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setStatusFilter('ALL')}
-                          className="text-[12px] font-semibold text-blue-600 hover:text-blue-700 underline cursor-pointer"
+                    Cargando documentos asignados...
+                  </td>
+                </tr>
+              ) : filteredDocuments.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-10 px-5 text-center text-slate-500">
+                    {assignedDocuments.length === 0 && !hasActiveFilters ? (
+                      <div className="flex flex-col items-center gap-2.5">
+                        <span>
+                          Aún no tienes documentos registrados o asignados en tu bandeja.
+                        </span>
+                        <Link
+                          to="/departamentos"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[12px] font-semibold transition-colors"
                         >
-                          Ver todos los documentos
-                        </button>
-                      )}
-                    </div>
+                          <span>Ir a Mis Departamentos</span>
+                          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        </Link>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-center gap-2">
+                        <span>
+                          No se encontraron documentos que coincidan con los criterios
+                          aplicados.
+                        </span>
+                        <div className="flex flex-wrap items-center justify-center gap-3">
+                          {statusFilter !== 'ALL' && assignedDocuments.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setStatusFilter('ALL')}
+                              className="text-[12px] font-semibold text-blue-600 hover:text-blue-700 underline cursor-pointer"
+                            >
+                              Ver todos los documentos
+                            </button>
+                          )}
+                          {hasActiveFilters && (
+                            <button
+                              type="button"
+                              onClick={handleClearFilters}
+                              className="text-[12px] font-semibold text-blue-600 hover:text-blue-700 underline cursor-pointer"
+                            >
+                              Limpiar filtros
+                            </button>
+                          )}
+                          {assignedDocuments.length === 0 && (
+                            <Link
+                              to="/departamentos"
+                              className="text-[12px] font-semibold text-blue-600 hover:text-blue-700 underline"
+                            >
+                              Ir a Mis Departamentos
+                            </Link>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ) : (

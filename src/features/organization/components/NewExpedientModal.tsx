@@ -10,6 +10,9 @@ import { organizationQueryKeys } from '../hooks/useOrganizationQueries';
 import { organizationService } from '../services/organizationService';
 import type { ExpedientResource } from '../types/organization.types';
 
+/**
+ * Props del modal de apertura de expediente {@link NewExpedientModal}.
+ */
 interface NewExpedientModalProps {
   isOpen: boolean;
   department: {
@@ -22,6 +25,11 @@ interface NewExpedientModalProps {
   onCreated?: (expedient: ExpedientResource) => void;
 }
 
+/**
+ * Modal para crear un nuevo expediente institucional dentro de una serie documental (`POST /api/v1/expedients`).
+ * Filtra los niveles de confidencialidad seleccionables según el perfil ABAC del trabajador
+ * e invalida las cachés organizacionales tras su creación.
+ */
 export const NewExpedientModal: React.FC<NewExpedientModalProps> = ({
   isOpen,
   department,

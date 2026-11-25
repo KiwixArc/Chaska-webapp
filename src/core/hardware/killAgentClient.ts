@@ -50,10 +50,18 @@ function createAbortError(): DOMException {
   return new DOMException('Operación cancelada en KILLAgent.', 'AbortError');
 }
 
+/**
+ * Type guard que identifica errores estructurados emitidos por `KILLAgent`
+ * (por ejemplo `PIN_INCORRECT`, `PIN_LOCKED`, `CARD_NOT_PRESENT`).
+ */
 export function isKillAgentError(err: unknown): err is KillAgentError {
   return Boolean(err && typeof err === 'object' && 'errorCode' in err);
 }
 
+/**
+ * Determina si una excepción corresponde a una cancelación explícita (`AbortError`)
+ * originada por el usuario, timeout o extracción física del DNIe durante una firma.
+ */
 export function isAbortError(err: unknown): boolean {
   return Boolean(
     err &&
@@ -84,18 +92,24 @@ export class KillAgentClient {
     this.endpoint = endpoint;
   }
 
+  /**
+   * Registra callbacks reactivos para handshake, desconexión y eventos push de lectora/tarjeta.
+   */
   public setListeners(listeners: KillAgentEventCallbacks): void {
     this.listeners = { ...this.listeners, ...listeners };
   }
 
+  /** Retorna la última instantánea conocida del lector SmartCard y la presencia del DNIe. */
   public getHardwareStatus(): HardwareStatus {
     return this.currentHardwareStatus;
   }
 
+  /** Retorna el identificador de sesión WebSocket asignado por `KILLAgent` (`CONNECTION_ESTABLISHED`). */
   public getConnectionId(): string | null {
     return this.wsConnectionId;
   }
 
+  /** Indica si el socket loopback está abierto y completó el handshake inicial con `wsConnectionId`. */
   public isConnected(): boolean {
     return (
       this.ws !== null &&
@@ -104,6 +118,10 @@ export class KillAgentClient {
     );
   }
 
+  /**
+   * Abre la conexión WebSocket contra `KILLAgent` (`ws://` con fallback automático a `wss://`
+   * cuando no hay URL personalizada) y espera el mensaje inicial `CONNECTION_ESTABLISHED`.
+   */
   public connect(): Promise<HardwareStatus> {
     this.isExplicitlyClosed = false;
     if (this.reconnectTimer) {
@@ -244,6 +262,10 @@ export class KillAgentClient {
     });
   }
 
+  /**
+   * Cierra explícitamente la conexión WebSocket, detiene reintentos automáticos
+   * y rechaza cualquier solicitud criptográfica pendiente en vuelo.
+   */
   public disconnect(): void {
     this.isExplicitlyClosed = true;
     if (this.reconnectTimer) {

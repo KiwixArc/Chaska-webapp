@@ -72,6 +72,15 @@ function resolveInitialTab(tabParam: string | null): ActiveTab {
   return 'SERIES';
 }
 
+/**
+ * Vista integral de un departamento institucional (`/departamentos` y `/departamentos/:departmentId`).
+ *
+ * Valida el alcance departamental del usuario (`policy.canAccessDepartment`), redirigiendo a su
+ * departamento principal si carece de acceso. Organiza en pestañas (`?tab=series|expedientes|personal`):
+ * - Series documentales reales o de respaldo con filtro por valor documental.
+ * - Expedientes del departamento con creación (`NewExpedientModal`) y cierre.
+ * - Directorio de colaboradores asignados con edición (`ManageCollaboratorModal`) y enlace de alta.
+ */
 export const DepartmentViewPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { session } = useAuth();
@@ -141,6 +150,14 @@ export const DepartmentViewPage: React.FC = () => {
     null
   );
   const [contextualBanner, setContextualBanner] = useState<string | null>(null);
+
+  const activeManagedCollaborator = useMemo(() => {
+    if (!managedCollaborator) return null;
+    return (
+      collaborators.find((u) => u.userId === managedCollaborator.userId) ??
+      managedCollaborator
+    );
+  }, [collaborators, managedCollaborator]);
 
   useEffect(() => {
     setSearchPlaceholder('Buscar serie documental, expediente o trabajador...');
@@ -556,7 +573,7 @@ export const DepartmentViewPage: React.FC = () => {
                     title={collab.fullName}
                     className="w-7 h-7 rounded-full bg-blue-100 border-2 border-white text-blue-700 text-[10px] font-bold flex items-center justify-center"
                   >
-                    {getUserInitials(collab.fullName)}
+                    {getUserInitials(collab.fullName, collab.firstNames, collab.lastNames)}
                   </span>
                 ))}
                 {extraCollaboratorsCount > 0 && (
@@ -1169,7 +1186,7 @@ export const DepartmentViewPage: React.FC = () => {
                           <td className="py-3.5 px-5">
                             <div className="flex items-center gap-3">
                               <span className="w-8 h-8 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-bold flex items-center justify-center shrink-0">
-                                {getUserInitials(user.fullName)}
+                                {getUserInitials(user.fullName, user.firstNames, user.lastNames)}
                               </span>
                               <div className="min-w-0">
                                 <div className="font-semibold text-slate-900 truncate">
@@ -1265,9 +1282,14 @@ export const DepartmentViewPage: React.FC = () => {
         />
       )}
 
-      {managedCollaborator && (
+      {activeManagedCollaborator && (
         <ManageCollaboratorModal
-          collaborator={managedCollaborator}
+          collaborator={activeManagedCollaborator}
+          onUpdated={(updated) => {
+            if (updated) {
+              setManagedCollaborator(updated);
+            }
+          }}
           onClose={() => setManagedCollaborator(null)}
         />
       )}

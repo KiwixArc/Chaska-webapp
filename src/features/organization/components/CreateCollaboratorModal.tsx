@@ -27,6 +27,9 @@ import { organizationService } from '../services/organizationService';
 import type { AccountOnboardingInvitationResource } from '../types/organization.types';
 import { OnboardingLinkResultBanner } from './OnboardingLinkResultBanner';
 
+/**
+ * Props del modal {@link CreateCollaboratorModal}.
+ */
 interface CreateCollaboratorModalProps {
   isOpen: boolean;
   defaultDepartmentId?: number | null;
@@ -34,6 +37,13 @@ interface CreateCollaboratorModalProps {
   onCreated?: () => void;
 }
 
+/**
+ * Modal de incorporación rápida de un colaborador mediante enlace temporal de 12 horas.
+ *
+ * Recopila datos personales (DNI de 8 dígitos, nombres, correo), selecciona el `BusinessProfile`
+ * con previsualización de sus permisos ABAC y asigna departamento principal y secundarios.
+ * Al enviar invoca `POST /api/v1/accounts/onboarding-invitations` y muestra {@link OnboardingLinkResultBanner}.
+ */
 export const CreateCollaboratorModal: React.FC<CreateCollaboratorModalProps> = ({
   isOpen,
   defaultDepartmentId,

@@ -36,6 +36,15 @@ import {
 import { resolvePrimaryDepartmentId } from '../../utils/userDisplay';
 import { useShell } from './shellContextDef';
 
+/**
+ * Barra lateral dinámica de navegación institucional dentro de {@link AppShell}.
+ *
+ * Adapta las secciones visibles según el perfil de autorización (`useAuthorizationPolicy`):
+ * - Inicio (`/dashboard`), áreas/departamentos asignados (`/departamentos/:departmentId`),
+ *   series documentales (`/series/:seriesId`) y expedientes recientes (`/expedientes/:expedientId`).
+ * - Sección de Gestión de Personal (`/personal`, `/personal/nuevo`) visible con permisos de directorio/RR.HH.
+ * - Accesos de auditoría PKI (`/dashboard?vista=auditoria`) y apertura de {@link AuthorizationPolicyModal}.
+ */
 export const AppSidebar: React.FC = () => {
   const { session } = useAuth();
   const policy = useAuthorizationPolicy();
@@ -85,9 +94,22 @@ export const AppSidebar: React.FC = () => {
 
   if (!session) return null;
 
+  const uniqueDepartments = Array.from(
+    new Map(myDepartments.map((dept) => [dept.departmentId, dept])).values()
+  );
+  const nestedDepartmentIds = new Set<number>();
+  for (const dept of uniqueDepartments) {
+    for (const sub of dept.subDepartments || []) {
+      nestedDepartmentIds.add(sub.departmentId);
+    }
+  }
+  const topLevelDepartments = uniqueDepartments.filter(
+    (dept) => !nestedDepartmentIds.has(dept.departmentId)
+  );
+
   const primaryDepartmentId = resolvePrimaryDepartmentId(
     currentUser,
-    myDepartments,
+    uniqueDepartments,
     session
   );
 
@@ -255,7 +277,7 @@ export const AppSidebar: React.FC = () => {
                 </div>
               )}
 
-              {!isLoadingDepts && myDepartments.length === 0 && (
+              {!isLoadingDepts && topLevelDepartments.length === 0 && (
                 <Link
                   to="/departamentos"
                   onClick={() => {
@@ -273,14 +295,14 @@ export const AppSidebar: React.FC = () => {
                 </Link>
               )}
 
-              {myDepartments.map((dept) => {
+              {topLevelDepartments.map((dept) => {
                 const isActive =
                   isDepartmentsRoute &&
                   activeDepartmentId === dept.departmentId &&
                   activeTabParam !== 'series' &&
                   activeTabParam !== 'expedients';
                 const showPrimaryBadge =
-                  myDepartments.length > 1 && dept.departmentId === primaryDepartmentId;
+                  uniqueDepartments.length > 1 && dept.departmentId === primaryDepartmentId;
                 const subDepts = dept.subDepartments || [];
 
                 return (

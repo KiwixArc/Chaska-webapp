@@ -78,6 +78,14 @@ function formatFileSize(bytes: number | null | undefined): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+/**
+ * Página de detalle de un Expediente institucional (`/expedientes/:expedientId`).
+ *
+ * Lista los documentos custodiados en el expediente con su estado de ciclo de vida, nivel de
+ * confidencialidad y progreso de firmas. Habilita la carga de nuevos PDFs ({@link UploadDocumentModal}),
+ * el cierre del expediente, y la apertura directa del visor PKI ({@link DocumentViewerModal}) mediante
+ * selección o query param `?doc=<documentId>`.
+ */
 export const ExpedientDetailPage: React.FC = () => {
   const { expedientId } = useParams<{ expedientId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();

@@ -1,3 +1,7 @@
+/**
+ * Construye la URL absoluta de auto-activación de cuenta combinando el origen actual del navegador
+ * con la ruta relativa emitida por el backend (ej. `/registro/<token>`).
+ */
 export function buildOnboardingUrl(onboardingPath: string): string {
   if (typeof window === 'undefined') {
     return onboardingPath;
@@ -5,6 +9,9 @@ export function buildOnboardingUrl(onboardingPath: string): string {
   return `${window.location.origin}${onboardingPath}`;
 }
 
+/**
+ * Formatea la fecha/hora de expiración de una invitación de onboarding al formato local `es-PE`.
+ */
 export function formatInvitationExpiry(isoOrLocalDate: string): string {
   const parsed = new Date(isoOrLocalDate);
   if (Number.isNaN(parsed.getTime())) {

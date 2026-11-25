@@ -20,6 +20,9 @@ import {
   normalizePermissionKey,
 } from './policyCatalog';
 
+/**
+ * Resultado de la evaluación ABAC/RBAC sobre un documento específico para el trabajador autenticado.
+ */
 export interface DocumentCapabilitiesEvaluation {
   canView: boolean;
   canDownload: boolean;
@@ -31,6 +34,11 @@ export interface DocumentCapabilitiesEvaluation {
   restrictionReason: string | null;
 }
 
+/**
+ * Motor unificado de políticas de autorización RBAC + ABAC expuesto en el frontend.
+ * Combina permisos atómicos (`SystemPermission`), roles (`RoleType`), jerarquía departamental
+ * y niveles de confidencialidad permitidos con soporte de Step-Up PIN.
+ */
 export interface AuthorizationPolicyEngine {
   profile: UserAuthorizationProfileResource | null;
   isLoadingProfile: boolean;
@@ -73,6 +81,14 @@ export interface AuthorizationPolicyEngine {
   }) => DocumentCapabilitiesEvaluation;
 }
 
+/**
+ * Hook de evaluación de políticas de autorización RBAC/ABAC en el cliente React.
+ *
+ * Resuelve el perfil efectivo desde `GET /api/v1/business-profiles/me/authorization-profile` o,
+ * como respaldo inicial, infiere las capacidades a partir de la sesión JWT y departamentos asignados.
+ * Expone banderas booleanas de capacidad (documentos, usuarios, cuentas, organización, seguridad, auditoría)
+ * y evaluadores dinámicos (`canAccessConfidentiality`, `canAccessDepartment`, `getDocumentCapabilities`).
+ */
 export function useAuthorizationPolicy(): AuthorizationPolicyEngine {
   const { session } = useAuth();
   const { data: currentUser } = useCurrentUserProfile();

@@ -29,8 +29,12 @@ import {
 import { organizationService } from '../services/organizationService';
 import type { UserResource } from '../types/organization.types';
 
+/** Pestañas disponibles dentro de {@link ManageCollaboratorModal}. */
 export type ManageCollaboratorTab = 'PROFILE' | 'DEPARTMENTS' | 'IAM_SECURITY';
 
+/**
+ * Props del modal de gestión integral de un colaborador {@link ManageCollaboratorModal}.
+ */
 interface ManageCollaboratorModalProps {
   collaborator: UserResource | null;
   initialTab?: ManageCollaboratorTab;
@@ -38,6 +42,13 @@ interface ManageCollaboratorModalProps {
   onUpdated?: (updated?: UserResource) => void;
 }
 
+/**
+ * Modal multipestaña para administrar el perfil, adscripción departamental y gobernanza IAM de un trabajador.
+ *
+ * - Pestaña `PROFILE` (`USERS_UPDATE`): edición de nombres, apellidos, edad, género y correo.
+ * - Pestaña `DEPARTMENTS` (`USERS_UPDATE`): cambio de departamento principal y gestión de secundarios.
+ * - Pestaña `IAM_SECURITY` (`ACCOUNTS_CREATE`): reasignación de `BusinessProfile` y activación/desactivación de cuenta.
+ */
 export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = ({
   collaborator,
   initialTab = 'PROFILE',
@@ -48,6 +59,16 @@ export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = (
   const policy = useAuthorizationPolicy();
   const { data: allDepartments = [] } = useAllDepartments(Boolean(collaborator));
   const { data: businessProfiles = [] } = useAllBusinessProfiles(Boolean(collaborator));
+
+  const [collaboratorOverride, setCollaboratorOverride] = useState<{
+    sourceProp: UserResource | null;
+    value: UserResource;
+  } | null>(null);
+
+  const liveCollaborator =
+    collaboratorOverride && collaboratorOverride.sourceProp === collaborator
+      ? collaboratorOverride.value
+      : collaborator;
 
   const [activeTab, setActiveTab] = useState<ManageCollaboratorTab>(initialTab);
 
@@ -66,38 +87,38 @@ export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = (
 
   // Estado de Cargo y Cuenta
   const matchedInitialProfileId = useMemo(() => {
-    if (collaborator?.businessProfileId) return collaborator.businessProfileId;
-    if (collaborator?.businessProfileName) {
+    const target = liveCollaborator;
+    if (target?.businessProfileId) return target.businessProfileId;
+    if (target?.businessProfileName) {
       const found = businessProfiles.find(
         (bp) =>
           bp.businessProfileName.toLowerCase() ===
-          collaborator.businessProfileName?.toLowerCase()
+          target.businessProfileName?.toLowerCase()
       );
       if (found) return found.businessProfileId;
     }
     return businessProfiles[0]?.businessProfileId ?? 2;
-  }, [collaborator, businessProfiles]);
+  }, [liveCollaborator, businessProfiles]);
 
   const [selectedBusinessProfileId, setSelectedBusinessProfileId] = useState<number>(
     matchedInitialProfileId
-  );
-  const [accountActive, setAccountActive] = useState<boolean>(
-    collaborator?.isActive ?? true
   );
 
   const [isBusy, setIsBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  if (!collaborator) return null;
+  if (!liveCollaborator) return null;
+
+  const accountActive = liveCollaborator.isActive;
 
   const currentDepartments =
-    collaborator.departments && collaborator.departments.length > 0
-      ? collaborator.departments
+    liveCollaborator.departments && liveCollaborator.departments.length > 0
+      ? liveCollaborator.departments
       : [
           {
-            departmentId: collaborator.departmentId,
-            name: collaborator.departmentName,
+            departmentId: liveCollaborator.departmentId,
+            name: liveCollaborator.departmentName,
             parentDepartmentId: null,
             parentDepartmentName: null,
             isPrimary: true,
@@ -133,13 +154,14 @@ export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = (
     setSuccessMsg(null);
     setIsBusy(true);
     try {
-      const updated = await organizationService.updateUserProfile(collaborator.userId, {
+      const updated = await organizationService.updateUserProfile(liveCollaborator.userId, {
         firstNames: firstNames.trim(),
         lastNames: lastNames.trim(),
         age: String(age).trim(),
         gender: gender.trim(),
         email: email.trim().toLowerCase(),
       });
+      setCollaboratorOverride({ sourceProp: collaborator, value: updated });
       await refreshQueries();
       setSuccessMsg('Datos personales del trabajador actualizados correctamente.');
       onUpdated?.(updated);
@@ -161,9 +183,11 @@ export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = (
     setIsBusy(true);
     try {
       const updated = await organizationService.assignPrimaryDepartment(
-        collaborator.userId,
+        liveCollaborator.userId,
         selectedPrimaryDeptId
       );
+      setCollaboratorOverride({ sourceProp: collaborator, value: updated });
+      setSelectedPrimaryDeptId(updated.departmentId);
       await refreshQueries();
       setSuccessMsg('Departamento principal actualizado exitosamente.');
       onUpdated?.(updated);
@@ -188,9 +212,10 @@ export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = (
     setIsBusy(true);
     try {
       const updated = await organizationService.addSecondaryDepartment(
-        collaborator.userId,
+        liveCollaborator.userId,
         targetDeptId
       );
+      setCollaboratorOverride({ sourceProp: collaborator, value: updated });
       await refreshQueries();
       setSelectedSecondaryToAdd(0);
       setSuccessMsg('Unidad adicional asignada al trabajador.');
@@ -213,9 +238,10 @@ export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = (
     setIsBusy(true);
     try {
       const updated = await organizationService.removeSecondaryDepartment(
-        collaborator.userId,
+        liveCollaborator.userId,
         deptId
       );
+      setCollaboratorOverride({ sourceProp: collaborator, value: updated });
       await refreshQueries();
       setSuccessMsg('Unidad adicional desvinculada del trabajador.');
       onUpdated?.(updated);
@@ -242,10 +268,22 @@ export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = (
     setSuccessMsg(null);
     setIsBusy(true);
     try {
+      const nextProfileId =
+        selectedBusinessProfile?.businessProfileId ?? selectedBusinessProfileId;
       await organizationService.updateAccountBusinessProfile(
-        collaborator.accountId,
-        selectedBusinessProfile?.businessProfileId ?? selectedBusinessProfileId
+        liveCollaborator.accountId,
+        nextProfileId
       );
+      setCollaboratorOverride({
+        sourceProp: collaborator,
+        value: {
+          ...liveCollaborator,
+          businessProfileId: nextProfileId,
+          businessProfileName:
+            selectedBusinessProfile?.businessProfileName ??
+            liveCollaborator.businessProfileName,
+        },
+      });
       await refreshQueries();
       setSuccessMsg(
         `Cargo actualizado a "${selectedBusinessProfile?.businessProfileName}".`
@@ -274,13 +312,16 @@ export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = (
     setSuccessMsg(null);
     setIsBusy(true);
     try {
-      await organizationService.updateAccountStatus(collaborator.accountId, nextActive);
-      setAccountActive(nextActive);
+      await organizationService.updateAccountStatus(liveCollaborator.accountId, nextActive);
+      setCollaboratorOverride({
+        sourceProp: collaborator,
+        value: { ...liveCollaborator, isActive: nextActive },
+      });
       await refreshQueries();
       setSuccessMsg(
         nextActive
-          ? `Cuenta de @${collaborator.username} reactivada.`
-          : `Cuenta de @${collaborator.username} desactivada.`
+          ? `Cuenta de @${liveCollaborator.username} reactivada.`
+          : `Cuenta de @${liveCollaborator.username} desactivada.`
       );
       onUpdated?.();
     } catch (err: unknown) {
@@ -315,7 +356,7 @@ export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = (
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="font-mono text-[11px] text-blue-400 font-bold">
-                  DNI {collaborator.documentNumber} · @{collaborator.username}
+                  DNI {liveCollaborator.documentNumber} · @{liveCollaborator.username}
                 </span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -331,7 +372,7 @@ export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = (
                 id="manage-collab-title"
                 className="text-[16px] font-bold text-white truncate"
               >
-                Administrar Trabajador: {collaborator.fullName}
+                Administrar Trabajador: {liveCollaborator.fullName}
               </h2>
             </div>
           </div>
@@ -427,10 +468,15 @@ export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = (
             <form onSubmit={(e) => void handleSaveProfile(e)} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[12px] font-semibold text-slate-700 mb-1">
+                  <label
+                    htmlFor="collab-first-names"
+                    className="block text-[12px] font-semibold text-slate-700 mb-1"
+                  >
                     Nombres
                   </label>
                   <input
+                    id="collab-first-names"
+                    name="firstNames"
                     type="text"
                     required
                     disabled={!policy.canUpdateUsers || isBusy}
@@ -441,10 +487,15 @@ export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = (
                 </div>
 
                 <div>
-                  <label className="block text-[12px] font-semibold text-slate-700 mb-1">
+                  <label
+                    htmlFor="collab-last-names"
+                    className="block text-[12px] font-semibold text-slate-700 mb-1"
+                  >
                     Apellidos
                   </label>
                   <input
+                    id="collab-last-names"
+                    name="lastNames"
                     type="text"
                     required
                     disabled={!policy.canUpdateUsers || isBusy}
@@ -457,10 +508,15 @@ export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = (
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="sm:col-span-2">
-                  <label className="block text-[12px] font-semibold text-slate-700 mb-1">
+                  <label
+                    htmlFor="collab-email"
+                    className="block text-[12px] font-semibold text-slate-700 mb-1"
+                  >
                     Correo Electrónico Institucional
                   </label>
                   <input
+                    id="collab-email"
+                    name="email"
                     type="email"
                     required
                     disabled={!policy.canUpdateUsers || isBusy}
@@ -472,10 +528,15 @@ export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = (
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-[12px] font-semibold text-slate-700 mb-1">
+                    <label
+                      htmlFor="collab-age"
+                      className="block text-[12px] font-semibold text-slate-700 mb-1"
+                    >
                       Edad
                     </label>
                     <input
+                      id="collab-age"
+                      name="age"
                       type="text"
                       required
                       disabled={!policy.canUpdateUsers || isBusy}
@@ -486,10 +547,15 @@ export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = (
                   </div>
 
                   <div>
-                    <label className="block text-[12px] font-semibold text-slate-700 mb-1">
+                    <label
+                      htmlFor="collab-gender"
+                      className="block text-[12px] font-semibold text-slate-700 mb-1"
+                    >
                       Género
                     </label>
                     <select
+                      id="collab-gender"
+                      name="gender"
                       disabled={!policy.canUpdateUsers || isBusy}
                       value={gender}
                       onChange={(e) => setGender(e.target.value)}
@@ -522,11 +588,16 @@ export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = (
             <div className="space-y-5">
               {/* Reasignación de Departamento Principal */}
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <label
+                  htmlFor="collab-primary-dept"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-slate-500"
+                >
                   Departamento o Sub-departamento Principal
-                </div>
+                </label>
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                   <select
+                    id="collab-primary-dept"
+                    name="primaryDepartmentId"
                     value={selectedPrimaryDeptId}
                     disabled={!policy.canUpdateUsers || isBusy}
                     onChange={(e) => setSelectedPrimaryDeptId(Number(e.target.value))}
@@ -544,7 +615,7 @@ export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = (
                     disabled={
                       !policy.canUpdateUsers ||
                       isBusy ||
-                      selectedPrimaryDeptId === collaborator.departmentId
+                      selectedPrimaryDeptId === liveCollaborator.departmentId
                     }
                     onClick={() => void handleChangePrimaryDepartment()}
                     className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-[12.5px] font-semibold cursor-pointer"
@@ -611,11 +682,16 @@ export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = (
               {/* Agregar Departamento Adicional */}
               {availableSecondaryDepartments.length > 0 && (
                 <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <label
+                    htmlFor="collab-secondary-dept"
+                    className="block text-[11px] font-bold uppercase tracking-wider text-slate-500"
+                  >
                     Vincular Unidad Adicional
-                  </div>
+                  </label>
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                     <select
+                      id="collab-secondary-dept"
+                      name="secondaryDepartmentId"
                       value={
                         selectedSecondaryToAdd ||
                         availableSecondaryDepartments[0]?.departmentId ||
@@ -670,12 +746,17 @@ export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = (
 
               {/* Selector de Cargo */}
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <label
+                  htmlFor="collab-business-profile"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-slate-500"
+                >
                   Cargo Institucional Asignado
-                </div>
+                </label>
 
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                   <select
+                    id="collab-business-profile"
+                    name="businessProfileId"
                     value={
                       selectedBusinessProfile?.businessProfileId ??
                       selectedBusinessProfileId
@@ -761,7 +842,7 @@ export const ManageCollaboratorModal: React.FC<ManageCollaboratorModalProps> = (
               <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <div className="font-bold text-slate-900">
-                    Estado de la Cuenta de Usuario (@{collaborator.username})
+                    Estado de la Cuenta de Usuario (@{liveCollaborator.username})
                   </div>
                   <p className="text-[12px] text-slate-500 mt-0.5">
                     Desactivar la cuenta impide temporalmente que el trabajador inicie

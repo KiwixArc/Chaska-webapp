@@ -11,6 +11,9 @@ import type {
   IssueChallengeRequest,
 } from '../types/iam.types';
 
+/**
+ * Máquina de estados del flujo de autenticación Zero Trust en 2 fases.
+ */
 export type LoginStepStatus =
   | 'IDLE_STEP_1'
   | 'ISSUING_CHALLENGE'
@@ -41,6 +44,16 @@ const KILL_AGENT_ERROR_MESSAGES: Record<string, string> = {
 const KILLAGENT_DISCONNECTED_MESSAGE =
   'El agente local KILLAgent no está conectado. Inicie KILLAgent en su equipo y vuelva a intentarlo.';
 
+/**
+ * Hook orquestador del Login Zero Trust en 2 Fases (Credenciales + DNIe 3.0 vía `KILLAgent`).
+ *
+ * Flujo:
+ * 1. Verifica conectividad WebSocket con `KILLAgent` (`127.0.0.1:3000`).
+ * 2. Fase 1: Envía `{ username, password }` a `POST /api/v1/authentication/challenges` y obtiene el `nonce`.
+ * 3. Puente Local: Delega `signAuthChallenge(nonce)` a `KILLAgent` (captura segura de PIN en ventana nativa).
+ * 4. Fase 2: Envía `{ nonce, signedNonce, clientCertificatePem, wsConnectionId }` a `POST /api/v1/authentication/sign-in`
+ *    y consolida la sesión en memoria mediante `AuthProvider.establishSession`.
+ */
 export function useZeroTrustLogin() {
   const { establishSession } = useAuth();
   const {

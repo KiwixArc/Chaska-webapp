@@ -15,6 +15,17 @@ import { PersonnelManagementPage } from './features/organization/pages/Personnel
 import { ProtectedRoute } from './shared/components/guards/ProtectedRoute';
 import { AppShell } from './shared/components/layout/AppShell';
 
+/**
+ * Componente raíz de enrutamiento y composición de proveedores globales Zero Trust.
+ *
+ * Jerarquía de contexto:
+ * `QueryClientProvider` -> `KillAgentProvider` -> `AuthProvider` -> `BrowserRouter` -> `ProtectedRoute` + `AppShell`.
+ *
+ * Rutas públicas: `/login` y `/registro/:token`.
+ * Rutas protegidas (requieren sesión JWT en memoria y hardware anchor): `/dashboard`,
+ * `/departamentos`, `/departamentos/:departmentId`, `/series/:seriesId`,
+ * `/expedientes/:expedientId`, `/personal` y `/personal/nuevo`.
+ */
 export const App: React.FC = () => {
   return (
     <QueryClientProvider client={queryClient}>

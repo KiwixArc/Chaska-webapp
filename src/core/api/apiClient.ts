@@ -20,6 +20,10 @@ const PUBLIC_AUTH_PATHS = [
   '/api/v1/authentication/sign-in',
 ];
 
+/**
+ * Instancia Axios centralizada para todas las llamadas REST contra la API Ch'asca (`/api/v1/**`).
+ * Configura `baseURL`, timeout institucional y cabeceras JSON por defecto.
+ */
 export const apiClient = axios.create({
   baseURL: ENV.API_BASE_URL,
   timeout: ENV.API_TIMEOUT_MS,

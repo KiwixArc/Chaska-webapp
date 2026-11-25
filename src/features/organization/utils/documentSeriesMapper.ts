@@ -4,6 +4,10 @@ import type {
 } from '../../documents/types/documents.types';
 import type { DocumentSeriesResource } from '../types/organization.types';
 
+/**
+ * Normaliza el código bruto de valor documental recibido del backend hacia el enum {@link DocumentaryValue}
+ * y su etiqueta legible en español para la interfaz archivística.
+ */
 export function mapDocumentaryValueCode(raw: string): {
   code: DocumentaryValue;
   label: string;
@@ -18,6 +22,10 @@ export function mapDocumentaryValueCode(raw: string): {
   return { code: 'ADMINISTRATIVE_HR', label: 'Administrativo / RRHH' };
 }
 
+/**
+ * Transforma un {@link DocumentSeriesResource} de la API REST al modelo de presentación {@link DocumentSeriesItem},
+ * calculando etiquetas de retención (ej. `Permanente` vs. `N años`) y preservando `departmentId`.
+ */
 export function toDocumentSeriesItem(
   series: DocumentSeriesResource,
   fallbackDepartmentName = ''

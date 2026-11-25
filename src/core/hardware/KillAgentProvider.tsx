@@ -18,6 +18,11 @@ import type {
 } from './killAgent.types';
 import { isKillAgentError, KillAgentClient } from './killAgentClient';
 
+/**
+ * Contrato del contexto React para interactuar con el agente local de hardware `KILLAgent` (`127.0.0.1:3000`).
+ * Expone estado de conectividad WebSocket, telemetría del lector/DNIe 3.0, operaciones criptográficas
+ * PKCS#11 y suscripción a eventos Kill-Switch (`CARD_REMOVED` / `CARD_INSERTED`).
+ */
 interface KillAgentContextValue {
   isConnected: boolean;
   wsConnectionId: string | null;
@@ -40,6 +45,15 @@ interface KillAgentContextValue {
 
 const KillAgentContext = createContext<KillAgentContextValue | undefined>(undefined);
 
+/**
+ * Proveedor global de comunicación local con el daemon `KILLAgent` mediante WebSocket loopback.
+ *
+ * Mantiene una única instancia de {@link KillAgentClient}, inicia la conexión automática al montar,
+ * actualiza el estado de lectora/tarjeta en tiempo real y distribuye eventos hardware a suscriptores
+ * (como {@link AuthProvider} para el bloqueo preventivo por extracción del DNIe).
+ *
+ * @param props.children Árbol de componentes hijos que consumen el contexto de hardware.
+ */
 export const KillAgentProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [client] = useState(() => new KillAgentClient());
   const [isConnected, setIsConnected] = useState(false);
@@ -228,6 +242,10 @@ export const KillAgentProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   return <KillAgentContext.Provider value={value}>{children}</KillAgentContext.Provider>;
 };
 
+/**
+ * Hook de acceso al contexto de hardware `KILLAgent`.
+ * Debe invocarse exclusivamente dentro de un árbol envuelto por `<KillAgentProvider>`.
+ */
 export function useKillAgent(): KillAgentContextValue {
   const context = useContext(KillAgentContext);
   if (!context) {

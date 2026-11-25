@@ -21,6 +21,7 @@ import {
   formatPermissionBadge,
   summarizeBusinessProfileAbac,
 } from '../../../core/auth/policyCatalog';
+import type { BusinessProfileResource } from '../../iam/types/iam.types';
 import { OnboardingLinkResultBanner } from '../components/OnboardingLinkResultBanner';
 import {
   organizationQueryKeys,
@@ -34,6 +35,51 @@ import type {
   DepartmentResource,
 } from '../types/organization.types';
 
+function resolveEligibleDepartmentsForProfile(
+  profile: BusinessProfileResource | null,
+  departments: DepartmentResource[]
+): {
+  boundRoot: DepartmentResource | null;
+  eligible: DepartmentResource[];
+} {
+  let boundRoot: DepartmentResource | null = null;
+  if (profile) {
+    if (profile.departmentId) {
+      boundRoot =
+        departments.find((d) => d.departmentId === profile.departmentId) || null;
+    } else if (profile.departmentName) {
+      const targetName = profile.departmentName.toLowerCase();
+      boundRoot =
+        departments.find((d) => d.name.toLowerCase().includes(targetName)) || null;
+    }
+  }
+
+  if (!boundRoot) {
+    return { boundRoot: null, eligible: departments };
+  }
+
+  const allowedIds = new Set<number>([boundRoot.departmentId]);
+  for (const sub of boundRoot.subDepartments || []) {
+    allowedIds.add(sub.departmentId);
+  }
+  const filtered = departments.filter(
+    (d) =>
+      allowedIds.has(d.departmentId) ||
+      d.parentDepartmentId === boundRoot.departmentId
+  );
+  return {
+    boundRoot,
+    eligible: filtered.length > 0 ? filtered : departments,
+  };
+}
+
+/**
+ * Página dedicada de alta de nuevo trabajador (`/personal/nuevo`) para RR.HH. y Administración.
+ *
+ * Permite registrar identidad (DNI de 8 dígitos), datos personales, seleccionar un Cargo (`BusinessProfile`)
+ * con inspección en vivo de sus capacidades ABAC, filtrar automáticamente los departamentos elegibles
+ * según la vinculación del cargo y generar la invitación temporal de 12 horas (`/registro/:token`).
+ */
 export const CreateWorkerPage: React.FC = () => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -80,39 +126,12 @@ export const CreateWorkerPage: React.FC = () => {
     [selectedProfile]
   );
 
-  // Resolver si el cargo está vinculado a un departamento específico (ej. Human Resources)
-  const boundRootDepartment = useMemo<DepartmentResource | null>(() => {
-    if (!selectedProfile) return null;
-    if (selectedProfile.departmentId) {
-      return (
-        departments.find((d) => d.departmentId === selectedProfile.departmentId) || null
-      );
-    }
-    if (selectedProfile.departmentName) {
-      const targetName = selectedProfile.departmentName.toLowerCase();
-      return (
-        departments.find((d) => d.name.toLowerCase().includes(targetName)) || null
-      );
-    }
-    return null;
-  }, [selectedProfile, departments]);
-
-  // Lista de departamentos/sub-departamentos elegibles según el cargo seleccionado
-  const eligiblePrimaryDepartments = useMemo<DepartmentResource[]>(() => {
-    if (!boundRootDepartment) {
-      return departments;
-    }
-    const allowedIds = new Set<number>([boundRootDepartment.departmentId]);
-    for (const sub of boundRootDepartment.subDepartments || []) {
-      allowedIds.add(sub.departmentId);
-    }
-    const filtered = departments.filter(
-      (d) =>
-        allowedIds.has(d.departmentId) ||
-        d.parentDepartmentId === boundRootDepartment.departmentId
+  // Resolver si el cargo está vinculado a un departamento específico y sus unidades elegibles
+  const { boundRoot: boundRootDepartment, eligible: eligiblePrimaryDepartments } =
+    useMemo(
+      () => resolveEligibleDepartmentsForProfile(selectedProfile, departments),
+      [selectedProfile, departments]
     );
-    return filtered.length > 0 ? filtered : departments;
-  }, [boundRootDepartment, departments]);
 
   const effectivePrimaryDeptId = useMemo<number>(() => {
     if (
@@ -141,7 +160,17 @@ export const CreateWorkerPage: React.FC = () => {
 
   const handleProfileChange = (nextProfileId: number) => {
     setSelectedProfileId(nextProfileId);
-    setManualDeptId(null);
+    if (manualDeptId !== null) {
+      const nextProfile =
+        businessProfiles.find((bp) => bp.businessProfileId === nextProfileId) || null;
+      const { eligible } = resolveEligibleDepartmentsForProfile(
+        nextProfile,
+        departments
+      );
+      if (!eligible.some((d) => d.departmentId === manualDeptId)) {
+        setManualDeptId(null);
+      }
+    }
   };
 
   const toggleSecondaryDepartment = (deptId: number) => {
@@ -314,10 +343,15 @@ export const CreateWorkerPage: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-[12px] font-semibold text-slate-700 mb-1">
+                  <label
+                    htmlFor="worker-dni"
+                    className="block text-[12px] font-semibold text-slate-700 mb-1"
+                  >
                     DNI (8 dígitos) *
                   </label>
                   <input
+                    id="worker-dni"
+                    name="documentNumber"
                     type="text"
                     required
                     maxLength={8}
@@ -331,10 +365,15 @@ export const CreateWorkerPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[12px] font-semibold text-slate-700 mb-1">
+                  <label
+                    htmlFor="worker-first-names"
+                    className="block text-[12px] font-semibold text-slate-700 mb-1"
+                  >
                     Nombres *
                   </label>
                   <input
+                    id="worker-first-names"
+                    name="firstNames"
                     type="text"
                     required
                     value={firstNames}
@@ -345,10 +384,15 @@ export const CreateWorkerPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[12px] font-semibold text-slate-700 mb-1">
+                  <label
+                    htmlFor="worker-last-names"
+                    className="block text-[12px] font-semibold text-slate-700 mb-1"
+                  >
                     Apellidos *
                   </label>
                   <input
+                    id="worker-last-names"
+                    name="lastNames"
                     type="text"
                     required
                     value={lastNames}
@@ -361,10 +405,15 @@ export const CreateWorkerPage: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
                 <div className="sm:col-span-2">
-                  <label className="block text-[12px] font-semibold text-slate-700 mb-1">
+                  <label
+                    htmlFor="worker-email"
+                    className="block text-[12px] font-semibold text-slate-700 mb-1"
+                  >
                     Correo Electrónico Institucional *
                   </label>
                   <input
+                    id="worker-email"
+                    name="email"
                     type="email"
                     required
                     value={email}
@@ -375,10 +424,15 @@ export const CreateWorkerPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[12px] font-semibold text-slate-700 mb-1">
+                  <label
+                    htmlFor="worker-age"
+                    className="block text-[12px] font-semibold text-slate-700 mb-1"
+                  >
                     Edad *
                   </label>
                   <input
+                    id="worker-age"
+                    name="age"
                     type="number"
                     required
                     min={18}
@@ -390,10 +444,15 @@ export const CreateWorkerPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[12px] font-semibold text-slate-700 mb-1">
+                  <label
+                    htmlFor="worker-gender"
+                    className="block text-[12px] font-semibold text-slate-700 mb-1"
+                  >
                     Género *
                   </label>
                   <select
+                    id="worker-gender"
+                    name="gender"
                     value={gender}
                     onChange={(e) => setGender(e.target.value as 'FEMALE' | 'MALE')}
                     className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-[13px] text-slate-800 focus:border-blue-500 outline-none"
@@ -439,10 +498,15 @@ export const CreateWorkerPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-slate-700 mb-1.5">
+                <label
+                  htmlFor="worker-business-profile"
+                  className="block text-[12px] font-semibold text-slate-700 mb-1.5"
+                >
                   Cargo Institucional *
                 </label>
                 <select
+                  id="worker-business-profile"
+                  name="businessProfileId"
                   value={selectedProfile?.businessProfileId ?? selectedProfileId}
                   onChange={(e) => handleProfileChange(Number(e.target.value))}
                   className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-[13px] font-semibold text-slate-900 focus:border-blue-500 outline-none"
@@ -481,10 +545,15 @@ export const CreateWorkerPage: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[12px] font-semibold text-slate-700 mb-1.5">
+                  <label
+                    htmlFor="worker-primary-department"
+                    className="block text-[12px] font-semibold text-slate-700 mb-1.5"
+                  >
                     Departamento o Sub-departamento Principal *
                   </label>
                   <select
+                    id="worker-primary-department"
+                    name="departmentId"
                     value={effectivePrimaryDeptId}
                     onChange={(e) => setManualDeptId(Number(e.target.value))}
                     className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-[13px] font-medium text-slate-800 focus:border-blue-500 outline-none"
@@ -508,12 +577,16 @@ export const CreateWorkerPage: React.FC = () => {
                       .filter((d) => d.departmentId !== effectivePrimaryDeptId)
                       .map((dept) => {
                         const checked = secondaryDeptIds.includes(dept.departmentId);
+                        const checkboxId = `worker-sec-dept-${dept.departmentId}`;
                         return (
                           <label
                             key={dept.departmentId}
+                            htmlFor={checkboxId}
                             className="flex items-center gap-2 px-2 py-1 rounded hover:bg-white text-[12px] text-slate-700 cursor-pointer"
                           >
                             <input
+                              id={checkboxId}
+                              name="secondaryDepartmentIds"
                               type="checkbox"
                               checked={checked}
                               onChange={() =>

@@ -47,6 +47,9 @@ const LOCK_KILLAGENT_ERROR_MESSAGES: Record<string, string> = {
     'Origen web no autorizado por la lista blanca Zero Trust del agente local.',
 };
 
+/**
+ * Contrato del contexto de autenticación, sesión en memoria y bloqueo hardware Zero Trust.
+ */
 interface AuthContextValue {
   session: AuthenticatedSessionResource | null;
   isAuthenticated: boolean;
@@ -72,6 +75,16 @@ function normalizePermission(perm: string): string {
   return perm.trim().toLowerCase().replace(/:/g, '_');
 }
 
+/**
+ * Proveedor maestro de autenticación Zero Trust y presencia física continua de hardware (DNIe 3.0).
+ *
+ * Responsabilidades principales:
+ * - Sincronizar la sesión JWT en memoria (`tokenStore`) y exponer `hasRole` / `hasPermission`.
+ * - Escuchar invalidaciones HTTP 401 desde `apiClient` y registrar el manejador Step-Up PIN (HTTP 428).
+ * - Ejecutar el Kill-Switch preventivo ante `CARD_REMOVED` (<10ms) mostrando {@link HardwareLockOverlay}
+ *   con cuenta regresiva de 60s y revalidación automática criptográfica al reinsertar el DNIe.
+ * - Enviar heartbeat periódico (`PATCH /api/v1/hardware-token-sessions/{sessionId}`) cada 35s.
+ */
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [session, setSessionState] = useState<AuthenticatedSessionResource | null>(() =>
     tokenStore.getSession()
@@ -487,6 +500,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 };
 
+/**
+ * Hook de acceso al estado de sesión Zero Trust, bloqueo por hardware y utilidades RBAC.
+ * Debe utilizarse dentro de `<AuthProvider>`.
+ */
 export function useAuth(): AuthContextValue {
   const context = useContext(AuthContext);
   if (!context) {

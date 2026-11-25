@@ -16,7 +16,21 @@ const ROLE_LABELS_ES: Record<RoleType, string> = {
   AUDITOR: 'AUDITOR',
 };
 
-export function getUserInitials(fullName: string | undefined | null): string {
+/**
+ * Genera las iniciales (máximo 2 caracteres en mayúscula) a partir de nombres/apellidos
+ * o del nombre completo del usuario.
+ */
+export function getUserInitials(
+  fullName: string | undefined | null,
+  firstNames?: string | null,
+  lastNames?: string | null
+): string {
+  const trimmedFirst = firstNames?.trim() ?? '';
+  const trimmedLast = lastNames?.trim() ?? '';
+  if (trimmedFirst && trimmedLast) {
+    return `${trimmedFirst[0] ?? ''}${trimmedLast[0] ?? ''}`.toUpperCase();
+  }
+
   if (!fullName || !fullName.trim()) {
     return 'CH';
   }
@@ -24,9 +38,14 @@ export function getUserInitials(fullName: string | undefined | null): string {
   if (parts.length === 1) {
     return parts[0].slice(0, 2).toUpperCase();
   }
-  return `${parts[0][0] ?? ''}${parts[parts.length - 1][0] ?? ''}`.toUpperCase();
+  const secondIndex =
+    parts.length >= 3 ? Math.floor(parts.length / 2) : parts.length - 1;
+  return `${parts[0][0] ?? ''}${parts[secondIndex][0] ?? ''}`.toUpperCase();
 }
 
+/**
+ * Resuelve la etiqueta legible en español del rol principal del usuario priorizando jerarquía funcional.
+ */
 export function getPrimaryRoleLabel(roles: RoleType[] | undefined): string {
   if (!roles || roles.length === 0) {
     return 'TRABAJADOR';
@@ -38,6 +57,10 @@ export function getPrimaryRoleLabel(roles: RoleType[] | undefined): string {
   return ROLE_LABELS_ES[roles[0]] || roles[0];
 }
 
+/**
+ * Determina el identificador del departamento principal del trabajador combinando su perfil
+ * completo (`departments[].isPrimary`), `userProfile.departmentId`, `myDepartments` y la sesión JWT.
+ */
 export function resolvePrimaryDepartmentId(
   userProfile: UserResource | undefined,
   myDepartments: DepartmentResource[] | undefined,
@@ -56,6 +79,9 @@ export function resolvePrimaryDepartmentId(
   return session?.departmentId ?? null;
 }
 
+/**
+ * Calcula una etiqueta resumida de alcance organizacional y nivel ABAC máximo según permisos efectivos.
+ */
 export function resolveAbacClearanceLabel(
   hasPermission: (permission: SystemPermission) => boolean
 ): { scope: string; levelBadge: string } {
