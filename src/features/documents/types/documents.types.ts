@@ -2,6 +2,7 @@
  * Contratos de tipos TypeScript para Gestión Documental (ISO 15489 / ISO 23081),
  * Versionado inmutable MinIO WORM, Espacios de Firma PAdES-LTV y Verificación Multicapa.
  */
+import type { SignedIntentEnvelope } from '../../../core/hardware/killAgent.types';
 
 /** Nivel de confidencialidad ABAC asignado a un documento o versión. */
 export type DocumentConfidentiality = 'PUBLIC' | 'INTERNAL' | 'CONFIDENTIAL' | 'RESTRICTED';
@@ -229,6 +230,7 @@ export interface CreateSignatureSlotRequest {
 
 export interface PrepareDigitalSignatureRequest {
   slotId?: string | null;
+  signerCertificatePem?: string | null;
 }
 
 export interface PreparedDigitalSignatureResponse {
@@ -237,6 +239,7 @@ export interface PreparedDigitalSignatureResponse {
   preparedDocumentHash: string;
   originalVersionHash: string;
   subFilter: string;
+  signingIntent?: SignedIntentEnvelope | null;
 }
 
 export interface RegisterDigitalSignatureRequest {
@@ -306,6 +309,28 @@ export interface DocumentIntegrityComparisonResource {
   auditTrailHmacLayer: IntegrityLayerResource;
 }
 
+export interface EmbeddedPdfSignatureResource {
+  fieldName: string;
+  subFilter: string | null;
+  padesProfile: string | null;
+  signerCommonName: string | null;
+  signerDni: string | null;
+  signerSerialNumber: string | null;
+  signingTime: string | null;
+  signatureCryptographicallyValid: boolean;
+  byteRangeCoversWholeDocument: boolean;
+  hasRfc3161Timestamp: boolean;
+  hasDssValidationData: boolean;
+}
+
+export interface VisualForgeryWarningResource {
+  vectorCode: string;
+  severity: string;
+  pageNumber: number | null;
+  fieldName: string | null;
+  message: string;
+}
+
 /** Resumen consolidado de verificación PKI, vigencia, TSA e integridad del visor (`/viewer-summary`). */
 export interface DocumentViewerSummaryResource {
   signatureStatus: DocumentSignatureStatusResource;
@@ -313,9 +338,32 @@ export interface DocumentViewerSummaryResource {
   certificateValidities: CertificateValidityResource[];
   tsaStatus: TsaTimestampResource;
   integrityComparison: DocumentIntegrityComparisonResource;
+  embeddedSignatures?: EmbeddedPdfSignatureResource[];
+  visualForgeryWarnings?: VisualForgeryWarningResource[];
 }
 
 export type DocumentViewerSummaryResponse = DocumentViewerSummaryResource;
+
+/** Evento forense de trazabilidad del documento (`GET /api/v1/documents/{documentId}/audit-trail`). */
+export interface DocumentTraceabilityEventResource {
+  logId: number | string;
+  timestamp: string;
+  eventTypeCode: string;
+  eventTypeName: string;
+  category: string;
+  severity: string;
+  actorId: string | null;
+  actorDisplayName: string | null;
+  ipAddress: string | null;
+  outcome: string;
+  actionPayload: string | null;
+  resourceType: string | null;
+  resourceId: string | null;
+  fileHash: string | null;
+  rowSignature: string | null;
+  previousRowSignature: string | null;
+  chainVerified: boolean | null;
+}
 
 /** Representación de serie documental para vistas de detalle y catálogo local de respaldo. */
 export interface DocumentSeriesItem {

@@ -24,7 +24,22 @@ export type KillAgentErrorCode =
   | 'OPERATION_IN_PROGRESS'
   | 'UNAUTHORIZED_ORIGIN'
   | 'MALFORMED_REQUEST'
+  | 'INVALID_SIGNING_INTENT'
   | 'INTERNAL_SERVER_ERROR';
+
+export interface SignedIntentEnvelope {
+  payloadBase64Url: string;
+  signatureBase64Url: string;
+  algorithm: string;
+  keyId: string;
+}
+
+export interface SigningCertificateResponse {
+  requestId: string;
+  certificatePem: string | null;
+  certificateDni: string | null;
+  certificateSerialNumber: string | null;
+}
 
 export interface KillAgentError {
   type: 'ERROR';
@@ -68,6 +83,7 @@ export interface SignAuthChallengeOptions {
   operationTitle?: string;
   operationDescription?: string;
   signal?: AbortSignal;
+  signingIntent?: SignedIntentEnvelope;
 }
 
 export interface SignDocumentDigestParams {
@@ -75,6 +91,7 @@ export interface SignDocumentDigestParams {
   documentHash: string;
   documentTitle: string;
   signerRole?: string;
+  signingIntent?: SignedIntentEnvelope;
 }
 
 export interface KillAgentEventCallbacks {

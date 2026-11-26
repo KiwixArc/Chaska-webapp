@@ -7,6 +7,7 @@ import type {
   KillAgentEventCallbacks,
   SignAuthChallengeOptions,
   SignDocumentDigestParams,
+  SigningCertificateResponse,
 } from './killAgent.types';
 
 interface KillAgentInboundMessage {
@@ -15,6 +16,7 @@ interface KillAgentInboundMessage {
     | 'CARD_REMOVED'
     | 'CARD_INSERTED'
     | 'READER_STATUS_CHANGED'
+    | 'SIGNING_CERTIFICATE_RESPONSE'
     | 'ERROR'
     | (string & {});
   requestId?: string;
@@ -25,6 +27,9 @@ interface KillAgentInboundMessage {
   readerPresent?: boolean;
   readerName?: string | null;
   status?: string;
+  certificatePem?: string | null;
+  certificateDni?: string | null;
+  certificateSerialNumber?: string | null;
   payload?: unknown;
   errorCode?: KillAgentError['errorCode'];
   message?: string;
@@ -305,6 +310,66 @@ export class KillAgentClient {
   }
 
   /**
+   * Consulta no interactiva del certificado de firma cacheado en KILLAgent (GET_SIGNING_CERTIFICATE).
+   * Retorna `null` de forma segura si el agente no soporta el mensaje, no tiene certificado cacheado o expira el timeout.
+   */
+  public async getCachedSigningCertificate(
+    timeoutMs = 2500
+  ): Promise<SigningCertificateResponse | null> {
+    if (!this.isConnected()) {
+      return null;
+    }
+
+    const requestId = `req-cert-${crypto.randomUUID()}`;
+    try {
+      const response = await this.sendRequest(
+        { type: 'GET_SIGNING_CERTIFICATE', requestId },
+        requestId,
+        timeoutMs
+      );
+
+      if (response.type !== 'SIGNING_CERTIFICATE_RESPONSE') {
+        return null;
+      }
+
+      const nestedPayload =
+        response.payload && typeof response.payload === 'object'
+          ? (response.payload as Record<string, unknown>)
+          : null;
+
+      const rawPem =
+        response.certificatePem ??
+        (typeof nestedPayload?.certificatePem === 'string'
+          ? nestedPayload.certificatePem
+          : null);
+
+      if (!rawPem || !rawPem.trim()) {
+        return null;
+      }
+
+      const rawDni =
+        response.certificateDni ??
+        (typeof nestedPayload?.certificateDni === 'string'
+          ? nestedPayload.certificateDni
+          : null);
+      const rawSerial =
+        response.certificateSerialNumber ??
+        (typeof nestedPayload?.certificateSerialNumber === 'string'
+          ? nestedPayload.certificateSerialNumber
+          : null);
+
+      return {
+        requestId: response.requestId || requestId,
+        certificatePem: rawPem,
+        certificateDni: rawDni,
+        certificateSerialNumber: rawSerial,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Operación 1: Validación Criptográfica de Reto de Autenticación (SIGN_AUTH_CHALLENGE)
    * Utilizado en Fase 2 del Login Zero Trust, Revalidación de Sesión Activa y Step-Up (428)
    */
@@ -331,6 +396,9 @@ export class KillAgentClient {
     if (options.operationDescription) {
       requestPayload.operationDescription = options.operationDescription;
     }
+    if (options.signingIntent) {
+      requestPayload.signingIntent = options.signingIntent;
+    }
 
     const response = await this.sendRequest(
       requestPayload,
@@ -354,15 +422,20 @@ export class KillAgentClient {
     timeoutMs = 90_000
   ): Promise<DocumentDigestPayload> {
     const requestId = `req-doc-${crypto.randomUUID()}`;
+    const requestPayload: Record<string, unknown> = {
+      type: 'SIGN_DOCUMENT_DIGEST',
+      requestId,
+      slotId: params.slotId,
+      documentHash: params.documentHash,
+      documentTitle: params.documentTitle,
+      signerRole: params.signerRole || 'SIGNER',
+    };
+    if (params.signingIntent) {
+      requestPayload.signingIntent = params.signingIntent;
+    }
+
     const response = await this.sendRequest(
-      {
-        type: 'SIGN_DOCUMENT_DIGEST',
-        requestId,
-        slotId: params.slotId,
-        documentHash: params.documentHash,
-        documentTitle: params.documentTitle,
-        signerRole: params.signerRole || 'SIGNER',
-      },
+      requestPayload,
       requestId,
       timeoutMs
     );
