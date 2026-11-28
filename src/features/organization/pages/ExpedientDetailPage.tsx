@@ -11,6 +11,7 @@ import {
   FileText,
   FileUp,
   FolderOpen,
+  History,
   Lock,
   PenLine,
   Search,
@@ -21,6 +22,7 @@ import { ApiError } from '../../../core/api/apiError';
 import { CONFIDENTIALITY_META } from '../../../core/auth/policyCatalog';
 import { useAuthorizationPolicy } from '../../../core/auth/useAuthorizationPolicy';
 import { useKillAgent } from '../../../core/hardware/KillAgentProvider';
+import { DocumentTraceabilityModal } from '../../documents/components/DocumentTraceabilityModal';
 import { DocumentViewerModal } from '../../documents/components/DocumentViewerModal';
 import { UploadDocumentModal } from '../../documents/components/UploadDocumentModal';
 import type {
@@ -113,6 +115,8 @@ export const ExpedientDetailPage: React.FC = () => {
   const [versionTargetDoc, setVersionTargetDoc] =
     useState<RecordDocumentResource | null>(null);
   const [viewerDoc, setViewerDoc] = useState<AssignedDocumentItem | null>(null);
+  const [traceabilityDoc, setTraceabilityDoc] =
+    useState<AssignedDocumentItem | null>(null);
   const [contextualBanner, setContextualBanner] = useState<string | null>(null);
 
   const canCloseExpedient =
@@ -590,6 +594,16 @@ export const ExpedientDetailPage: React.FC = () => {
                               </span>
                             </button>
 
+                            <button
+                              type="button"
+                              onClick={() => setTraceabilityDoc(toAssignedDocumentItem(doc))}
+                              title="Ver trazabilidad forense del documento"
+                              className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <History className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                              <span>Trazabilidad</span>
+                            </button>
+
                             {canUploadNewVersion && (
                               <button
                                 type="button"
@@ -638,6 +652,12 @@ export const ExpedientDetailPage: React.FC = () => {
         versionId={viewerDoc?.versionId}
         isCardReady={isCardReady}
         onClose={() => setViewerDoc(null)}
+      />
+
+      {/* Pop-up de Trazabilidad Forense del Documento */}
+      <DocumentTraceabilityModal
+        document={traceabilityDoc}
+        onClose={() => setTraceabilityDoc(null)}
       />
     </div>
   );

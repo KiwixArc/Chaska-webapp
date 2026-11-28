@@ -40,11 +40,13 @@ import type {
   DocumentVersionResource,
   DocumentWorkflowStatus,
   IntegrityVerdict,
+  PrepareDigitalSignatureRequest,
   SignatureRole,
   SignatureSlotEvaluationResource,
   SlotStatus,
   TsaStatus,
 } from '../types/documents.types';
+import { DocumentTraceabilityModal } from './DocumentTraceabilityModal';
 import { DocumentWatermarkOverlay } from './DocumentWatermarkOverlay';
 import { UploadDocumentModal, type VersionUploadTarget } from './UploadDocumentModal';
 import { recordRecentDocument } from '../utils/recentDocumentsStorage';
@@ -258,6 +260,8 @@ const KILL_AGENT_SIGNING_ERRORS: Record<string, string> = {
     'Ya existe una operación de firma o validación con PIN en curso en tu estación.',
   PKCS11_ERROR:
     'No se pudo leer el chip del DNIe. Verifica la conexión de tu lectora e inténtalo nuevamente.',
+  INVALID_SIGNING_INTENT:
+    'La autorización criptográfica de firma (signingIntent) es inválida o ha expirado. Reintenta la operación.',
 };
 
 function formatDateTimeEs(value: string | null | undefined): string {
@@ -386,6 +390,7 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
     isConnected: isKillAgentConnected,
     hardwareStatus,
     isCardReady: isKillAgentCardReady,
+    getCachedSigningCertificate,
     signDocumentDigest,
     retryConnection,
     queryHardwareStatus,
@@ -427,6 +432,9 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
 
   // Modal de Subida de Nueva Versión
   const [isUploadNewVersionOpen, setIsUploadNewVersionOpen] = useState(false);
+
+  // Modal de Trazabilidad Forense del Documento
+  const [isTraceabilityOpen, setIsTraceabilityOpen] = useState(false);
 
   // Permisos iniciales del documento
   const baseCaps = useMemo(
@@ -633,13 +641,13 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isUploadNewVersionOpen) {
+      if (e.key === 'Escape' && !isUploadNewVersionOpen && !isTraceabilityOpen) {
         onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, isUploadNewVersionOpen]);
+  }, [onClose, isUploadNewVersionOpen, isTraceabilityOpen]);
 
   const handleSelectVersion = (nextVersionId: string) => {
     if (nextVersionId === effectiveVersionId) return;
@@ -759,9 +767,16 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
     setSigningPhase('WAITING_PIN');
 
     try {
+      const cachedCert = await getCachedSigningCertificate().catch(() => null);
+      const preparePayload: PrepareDigitalSignatureRequest = {
+        slotId: targetSlot?.slotId ?? null,
+        ...(cachedCert?.certificatePem
+          ? { signerCertificatePem: cachedCert.certificatePem }
+          : {}),
+      };
       const prepared = await documentViewerService.prepareDigitalSignature(
         effectiveVersionId,
-        { slotId: targetSlot?.slotId ?? null },
+        preparePayload,
         effectiveConfidentiality
       );
       const resolvedSlotId = prepared.slotId ?? targetSlot?.slotId ?? null;
@@ -772,6 +787,7 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
         documentHash: digestToSign,
         documentTitle: document.title,
         signerRole: targetSlot?.signatureRole ?? 'APPROVER',
+        ...(prepared.signingIntent ? { signingIntent: prepared.signingIntent } : {}),
       });
 
       setSigningPhase('SUBMITTING');
@@ -1082,6 +1098,17 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {isRealDocument && caps.canView && (
+            <button
+              type="button"
+              onClick={() => setIsTraceabilityOpen(true)}
+              className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white border border-white/25 text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <History className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Trazabilidad</span>
+            </button>
+          )}
+
           {canTriggerPrimarySign && (
             <button
               type="button"
@@ -1318,8 +1345,78 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
 
       {/* 3. Área Principal: Lienzo del Documento + Barra Lateral Derecha */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
-        {/* Lienzo Central del PDF */}
-        <div className="flex-1 bg-slate-800/95 relative overflow-auto flex items-start justify-center p-4 sm:p-6">
+        {/* Columna Central del Visor PDF */}
+        <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+          {/* Banner Anti-Genuine PDF Forgeries (A1–A3 / Shadow) — No descartable */}
+          {viewerSummary?.visualForgeryWarnings &&
+            viewerSummary.visualForgeryWarnings.length > 0 && (
+              <div
+                role="alert"
+                className="bg-rose-950 border-b-2 border-rose-500 text-rose-50 px-4 sm:px-6 py-3 shrink-0 shadow-md"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="w-8 h-8 rounded-lg bg-rose-600/30 border border-rose-400/50 flex items-center justify-center shrink-0 mt-0.5">
+                    <ShieldAlert
+                      className="w-4.5 h-4.5 text-rose-200"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div>
+                      <div className="text-[13px] font-bold text-white flex flex-wrap items-center gap-2">
+                        <span>
+                          Alerta de Seguridad: Riesgo de falsificación visual / modificación post-firma
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold uppercase tracking-wider">
+                          {viewerSummary.visualForgeryWarnings.length}{' '}
+                          {viewerSummary.visualForgeryWarnings.length === 1
+                            ? 'hallazgo'
+                            : 'hallazgos'}
+                        </span>
+                      </div>
+                      <p className="text-[11.5px] text-rose-200 mt-0.5">
+                        El análisis forense del servidor detectó anomalías estructurales compatibles con vectores de alteración PDF (A1–A3 / Shadow). Verifica el documento original antes de confiar en su contenido visual.
+                      </p>
+                    </div>
+
+                    <ul className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                      {viewerSummary.visualForgeryWarnings.map((warning, idx) => (
+                        <li
+                          key={`${warning.vectorCode}-${warning.fieldName ?? 'doc'}-${idx}`}
+                          className="rounded-lg bg-rose-900/70 border border-rose-500/50 px-3 py-2 text-[11.5px] flex flex-wrap items-start gap-2"
+                        >
+                          <span className="font-mono font-bold px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] shrink-0">
+                            {warning.vectorCode}
+                          </span>
+                          {warning.severity && (
+                            <span className="font-bold px-1.5 py-0.5 rounded bg-rose-950 border border-rose-400/40 text-rose-200 text-[10px] uppercase shrink-0">
+                              {warning.severity}
+                            </span>
+                          )}
+                          {warning.pageNumber !== null &&
+                            warning.pageNumber !== undefined && (
+                              <span className="font-semibold text-rose-100 shrink-0">
+                                Pág. {warning.pageNumber}
+                              </span>
+                            )}
+                          {warning.fieldName && (
+                            <span className="font-mono text-[11px] text-rose-200 shrink-0">
+                              Campo: {warning.fieldName}
+                            </span>
+                          )}
+                          <span className="text-rose-50 leading-snug">
+                            {warning.message}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            )}
+
+          {/* Lienzo Central del PDF */}
+          <div className="flex-1 bg-slate-800/95 relative overflow-auto flex items-start justify-center p-4 sm:p-6">
           {loading ? (
             <div className="my-auto flex flex-col items-center gap-3 text-slate-300">
               <RefreshCw className="w-7 h-7 animate-spin text-blue-400" />
@@ -1402,6 +1499,7 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
               </p>
             </div>
           )}
+          </div>
         </div>
 
         {/* Barra Lateral Derecha: Detalle y Verificación */}
@@ -1863,6 +1961,144 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
             )}
           </section>
 
+          {/* Tarjeta 1B: Firmas Embebidas Verificadas en Servidor */}
+          {viewerSummary && (
+            <section className="rounded-xl bg-white border border-slate-200 p-4 space-y-3 shadow-2xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-blue-600" aria-hidden="true" />
+                  <h4 className="text-[13px] font-bold text-slate-900">
+                    Firmas Verificadas en Servidor
+                  </h4>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10.5px] font-bold text-slate-700">
+                  {viewerSummary.embeddedSignatures?.length ?? 0} PDF
+                </span>
+              </div>
+
+              {!viewerSummary.embeddedSignatures ||
+              viewerSummary.embeddedSignatures.length === 0 ? (
+                <p className="text-[11.5px] text-slate-500">
+                  No se detectaron firmas digitales embebidas en el archivo PDF de esta versión.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {viewerSummary.embeddedSignatures.map((sig, idx) => (
+                    <div
+                      key={`${sig.fieldName || 'sig'}-${sig.signerSerialNumber || idx}`}
+                      className="rounded-lg border border-slate-200/90 bg-slate-50/70 p-3 text-[12px] space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900 truncate">
+                            {sig.signerCommonName || 'Firmante no especificado'}
+                          </div>
+                          <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                            {sig.signerDni && (
+                              <span className="font-mono font-semibold text-slate-700">
+                                DNI {sig.signerDni}
+                              </span>
+                            )}
+                            {sig.signerSerialNumber && (
+                              <span className="font-mono text-slate-500 truncate max-w-[180px]">
+                                Serie: {sig.signerSerialNumber}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {sig.padesProfile && (
+                          <span className="px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-700 font-mono text-[10px] font-bold shrink-0">
+                            {sig.padesProfile}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        {sig.fieldName && (
+                          <span className="font-mono text-slate-600">
+                            Campo: {sig.fieldName}
+                          </span>
+                        )}
+                        {sig.subFilter && <span>· {sig.subFilter}</span>}
+                        {sig.signingTime && (
+                          <span>· {formatDateTimeEs(sig.signingTime)}</span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-semibold ${
+                            sig.signatureCryptographicallyValid
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-rose-50 text-rose-700 border-rose-200'
+                          }`}
+                        >
+                          {sig.signatureCryptographicallyValid ? (
+                            <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                          ) : (
+                            <XCircle className="w-3 h-3" aria-hidden="true" />
+                          )}
+                          <span>
+                            {sig.signatureCryptographicallyValid
+                              ? 'Firma criptográfica válida'
+                              : 'Firma criptográfica inválida'}
+                          </span>
+                        </span>
+
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-semibold ${
+                            sig.byteRangeCoversWholeDocument
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-rose-50 text-rose-700 border-rose-200'
+                          }`}
+                        >
+                          {sig.byteRangeCoversWholeDocument ? (
+                            <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                          ) : (
+                            <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                          )}
+                          <span>
+                            {sig.byteRangeCoversWholeDocument
+                              ? '/ByteRange cubre todo el PDF'
+                              : '/ByteRange parcial (modificación posterior)'}
+                          </span>
+                        </span>
+
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-semibold ${
+                            sig.hasRfc3161Timestamp
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-slate-100 text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          <Clock className="w-3 h-3" aria-hidden="true" />
+                          <span>
+                            {sig.hasRfc3161Timestamp
+                              ? 'Sello TSA RFC 3161'
+                              : 'Sin sello TSA'}
+                          </span>
+                        </span>
+
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-semibold ${
+                            sig.hasDssValidationData
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-slate-100 text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          <ShieldCheck className="w-3 h-3" aria-hidden="true" />
+                          <span>
+                            {sig.hasDssValidationData ? 'Datos /DSS (LTV)' : 'Sin /DSS'}
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
           {/* Tarjeta 2: Vigencia de Certificados y Documento */}
           <section className="rounded-xl bg-white border border-slate-200 p-4 space-y-3 shadow-2xs">
             <div className="flex items-center gap-2">
@@ -2131,6 +2367,19 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
             });
           }
         }}
+      />
+
+      {/* Modal de Trazabilidad Forense del Documento */}
+      <DocumentTraceabilityModal
+        document={
+          isTraceabilityOpen
+            ? {
+                ...document,
+                confidentiality: effectiveConfidentiality,
+              }
+            : null
+        }
+        onClose={() => setIsTraceabilityOpen(false)}
       />
     </div>
   );

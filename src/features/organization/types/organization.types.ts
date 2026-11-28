@@ -77,6 +77,8 @@ export interface CreateOnboardingInvitationPayload {
 export interface CompleteOnboardingInvitationPayload {
   username: string;
   password: string;
+  acceptedDataPrivacyConsent: boolean;
+  consentVersion: string;
 }
 
 export interface AccountOnboardingInvitationResource {

@@ -168,8 +168,8 @@ export const organizationService = {
   },
 
   /**
-   * Completa el registro del nuevo trabajador definiendo usuario y contraseña dentro de las 12 horas
-   * (POST /api/v1/accounts/onboarding-invitations/{token}/complete)
+   * Completa el registro del nuevo trabajador definiendo usuario, contraseña y consentimiento ARCO (Ley N.º 29733)
+   * dentro de las 12 horas (POST /api/v1/accounts/onboarding-invitations/{token}/complete)
    */
   async completeOnboardingInvitation(
     token: string,

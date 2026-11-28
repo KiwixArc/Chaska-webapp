@@ -39,6 +39,8 @@ const KILL_AGENT_ERROR_MESSAGES: Record<string, string> = {
     'Ya existe una solicitud de verificación con PIN en curso en su estación.',
   UNAUTHORIZED_ORIGIN:
     'Origen web no autorizado por la lista blanca Zero Trust del agente local.',
+  INVALID_SIGNING_INTENT:
+    'La autorización criptográfica de autenticación (signingIntent) es inválida o expiró. Intente iniciar sesión nuevamente.',
 };
 
 const KILLAGENT_DISCONNECTED_MESSAGE =
@@ -139,6 +141,7 @@ export function useZeroTrustLogin() {
           operationTitle: "Verificación de Identidad Ch'asca",
           operationDescription: 'Inicio de Sesión Institucional (Inserte su DNIe y valide su PIN)',
           signal: controller.signal,
+          ...(challenge.signingIntent ? { signingIntent: challenge.signingIntent } : {}),
         });
 
         // 3. Remitir paquete criptográfico al Backend IAM (/api/v1/authentication/sign-in)
