@@ -45,6 +45,8 @@ const LOCK_KILLAGENT_ERROR_MESSAGES: Record<string, string> = {
     'Ya existe una solicitud de verificación con PIN en curso en su estación.',
   UNAUTHORIZED_ORIGIN:
     'Origen web no autorizado por la lista blanca Zero Trust del agente local.',
+  INVALID_SIGNING_INTENT:
+    'La autorización criptográfica (signingIntent) es inválida o ha expirado. Reintente la validación.',
 };
 
 /**
@@ -215,6 +217,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           'Reingrese su PIN para validar que el DNIe pertenece al usuario ' +
           activeSession.username,
         signal,
+        ...(challenge.signingIntent ? { signingIntent: challenge.signingIntent } : {}),
       });
 
       if (signal.aborted || verificationRunIdRef.current !== runId || !tokenStore.getSession()) {

@@ -2,6 +2,7 @@
  * Contratos de datos y DTOs del Módulo IAM (Identity & Access Management)
  * Basado en IAM_FRONTEND_GUIDELINES.md
  */
+import type { SignedIntentEnvelope } from '../../../core/hardware/killAgent.types';
 
 export type RoleType =
   | 'ADMINISTRATOR'
@@ -71,6 +72,7 @@ export interface ChallengeResource {
   username: string;
   nonce: string;
   expiresAt: string;
+  signingIntent?: SignedIntentEnvelope | null;
 }
 
 /**

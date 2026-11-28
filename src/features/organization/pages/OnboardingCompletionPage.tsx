@@ -20,6 +20,8 @@ import { organizationService } from '../services/organizationService';
 import type { AccountOnboardingInvitationResource } from '../types/organization.types';
 import { formatInvitationExpiry } from '../utils/onboardingUtils';
 
+const ARCO_CONSENT_VERSION = 'LEY-29733-ARCO-v1.0';
+
 function formatCountdown(remainingMs: number): string {
   const totalSeconds = Math.max(0, Math.floor(remainingMs / 1000));
   const hours = Math.floor(totalSeconds / 3600);
@@ -45,6 +47,7 @@ export const OnboardingCompletionPage: React.FC = () => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [acceptedDataPrivacyConsent, setAcceptedDataPrivacyConsent] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -141,12 +144,20 @@ export const OnboardingCompletionPage: React.FC = () => {
       setSubmitError('Las contraseñas ingresadas no coinciden.');
       return;
     }
+    if (!acceptedDataPrivacyConsent) {
+      setSubmitError(
+        'Debe leer y aceptar la Cláusula Informativa de Protección de Datos Personales y Derechos ARCO (Ley N.º 29733) para continuar.'
+      );
+      return;
+    }
 
     setIsSubmitting(true);
     try {
       const account = await organizationService.completeOnboardingInvitation(token, {
         username: cleanUsername,
         password,
+        acceptedDataPrivacyConsent: true,
+        consentVersion: ARCO_CONSENT_VERSION,
       });
       setCompletedAccount(account);
     } catch (err: unknown) {
@@ -217,6 +228,19 @@ export const OnboardingCompletionPage: React.FC = () => {
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-[12.5px] text-slate-600 max-w-md mx-auto">
                 Para ingresar a la plataforma, asegúrese de tener conectado su lector y{' '}
                 <strong>DNI Electrónico (DNIe 3.0)</strong> en su equipo con KILLAgent activo.
+              </div>
+
+              <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 px-4 py-3 text-[12px] text-emerald-900 max-w-md mx-auto flex items-start gap-2.5 text-left">
+                <ShieldCheck
+                  className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <span>
+                  La aceptación de su consentimiento de privacidad y reconocimiento de derechos
+                  ARCO (Ley N.º 29733 · versión{' '}
+                  <span className="font-mono font-semibold">{ARCO_CONSENT_VERSION}</span>) quedó
+                  registrada con trazabilidad en auditoría.
+                </span>
               </div>
 
               <button
@@ -444,6 +468,75 @@ export const OnboardingCompletionPage: React.FC = () => {
                   </div>
                 </div>
 
+                {/* Bloque de Cláusula Informativa de Protección de Datos Personales y Derechos ARCO */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck
+                        className="w-4 h-4 text-blue-600 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <h2 className="text-[12.5px] font-bold text-slate-900">
+                        Cláusula Informativa de Protección de Datos Personales y Derechos ARCO
+                      </h2>
+                    </div>
+                    <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-mono text-[10px] font-semibold text-slate-600 shrink-0">
+                      Ley N.º 29733 · D.S. N.º 016-2024-JUS
+                    </span>
+                  </div>
+
+                  <div className="rounded-lg bg-white border border-slate-200/80 p-3 text-[11.5px] text-slate-600 space-y-1.5 leading-relaxed">
+                    <p>
+                      <strong className="text-slate-800">Finalidad del tratamiento:</strong> Sus
+                      datos personales e identidad digital se utilizarán exclusivamente para la
+                      gestión documental institucional, control de accesos y auditoría forense, y
+                      firma digital con DNIe 3.0 en la plataforma Ch&apos;asca.
+                    </p>
+                    <p>
+                      <strong className="text-slate-800">Conservación:</strong> Los datos y
+                      registros de trazabilidad se conservarán durante la vigencia de su vínculo
+                      institucional y por los plazos legales de retención archivística aplicables.
+                    </p>
+                    <p>
+                      <strong className="text-slate-800">Destinatarios:</strong> Autoridades
+                      competentes, órganos de control institucional y entidades prestadoras de
+                      servicios de certificación o sellado de tiempo (PKI/TSA) cuando sea
+                      necesario para acreditar la validez de las firmas electrónicas.
+                    </p>
+                    <p>
+                      <strong className="text-slate-800">Canal de derechos ARCO:</strong> Puede
+                      ejercer en cualquier momento sus derechos de{' '}
+                      <strong>Acceso, Rectificación, Cancelación y Oposición (ARCO)</strong> a
+                      través del módulo institucional de privacidad / RR.HH. o mediante solicitud
+                      formal dirigida al Oficial de Protección de Datos.
+                    </p>
+                  </div>
+
+                  <label
+                    htmlFor="onboarding-arco-consent"
+                    className="flex items-start gap-2.5 cursor-pointer select-none pt-0.5"
+                  >
+                    <input
+                      id="onboarding-arco-consent"
+                      type="checkbox"
+                      required
+                      checked={acceptedDataPrivacyConsent}
+                      onChange={(e) => {
+                        setAcceptedDataPrivacyConsent(e.target.checked);
+                        if (e.target.checked && submitError) {
+                          setSubmitError(null);
+                        }
+                      }}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
+                    />
+                    <span className="text-[12px] text-slate-800 font-medium leading-snug">
+                      He leído y otorgo mi consentimiento libre, previo, expreso e informado para el
+                      tratamiento de mis datos personales y reconozco mis derechos ARCO conforme a
+                      la Ley N.º 29733. *
+                    </span>
+                  </label>
+                </div>
+
                 <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="inline-flex items-center gap-1.5 text-[11.5px] text-slate-500">
                     <ShieldCheck
@@ -455,8 +548,8 @@ export const OnboardingCompletionPage: React.FC = () => {
 
                   <button
                     type="submit"
-                    disabled={isSubmitting}
-                    className="px-6 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-[13px] font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+                    disabled={isSubmitting || !acceptedDataPrivacyConsent}
+                    className="px-6 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-[13px] font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
                   >
                     <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                     <span>

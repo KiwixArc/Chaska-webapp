@@ -5,6 +5,7 @@ import type {
   CreateSignatureSlotRequest,
   DocumentConfidentiality,
   DocumentSignatureStatusResponse,
+  DocumentTraceabilityEventResource,
   DocumentVersionResource,
   DocumentViewerSummaryResponse,
   DocumentViewerSummaryResource,
@@ -18,6 +19,7 @@ import type {
 export type {
   CreateSignatureSlotRequest,
   DocumentSignatureStatusResponse,
+  DocumentTraceabilityEventResource,
   DocumentViewerSummaryResponse,
   EligibleSignerResource,
   PrepareDigitalSignatureRequest,
@@ -225,5 +227,21 @@ export const documentViewerService = {
       }
     );
     return response.data;
+  },
+
+  /** Obtiene la línea de tiempo forense de trazabilidad del documento (`GET /api/v1/documents/{documentId}/audit-trail`). */
+  async getDocumentAuditTrail(
+    documentId: string,
+    confidentiality?: DocumentConfidentiality,
+    limit = 200
+  ): Promise<DocumentTraceabilityEventResource[]> {
+    const response = await apiClient.get<DocumentTraceabilityEventResource[]>(
+      `/api/v1/documents/${encodeURIComponent(documentId)}/audit-trail`,
+      {
+        params: { limit },
+        targetSensitivity: toResourceSensitivity(confidentiality),
+      }
+    );
+    return Array.isArray(response.data) ? response.data : [];
   },
 };
