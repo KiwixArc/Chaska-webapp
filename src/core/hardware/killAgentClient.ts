@@ -43,6 +43,56 @@ interface PendingRequest {
   cleanup: () => void;
 }
 
+const PREFERRED_ENDPOINT_STORAGE_KEY = 'chaska.killagent.preferredEndpoint';
+const LOOPBACK_WS_REGEX = /^(ws|wss):\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/?)$/i;
+
+function normalizeLoopbackUrl(url: string): string {
+  return url.trim().replace(/\/+$/, '');
+}
+
+function resolveLoopbackAlternateEndpoint(endpoint: string): string | null {
+  const normalized = normalizeLoopbackUrl(endpoint);
+  const match = LOOPBACK_WS_REGEX.exec(normalized);
+  if (!match) {
+    return null;
+  }
+  const currentScheme = match[1].toLowerCase();
+  const host = match[2];
+  const port = match[3] ?? '';
+  const alternateScheme = currentScheme === 'wss' ? 'ws' : 'wss';
+  return `${alternateScheme}://${host}${port}`;
+}
+
+function readCachedPreferredEndpoint(allowed: string[]): string | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  try {
+    const raw = window.localStorage.getItem(PREFERRED_ENDPOINT_STORAGE_KEY);
+    if (!raw) {
+      return null;
+    }
+    const normalized = normalizeLoopbackUrl(raw);
+    return allowed.includes(normalized) ? normalized : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistPreferredEndpoint(endpoint: string): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    window.localStorage.setItem(
+      PREFERRED_ENDPOINT_STORAGE_KEY,
+      normalizeLoopbackUrl(endpoint)
+    );
+  } catch {
+    // Ignorar errores de almacenamiento en navegadores restringidos
+  }
+}
+
 const DEFAULT_HARDWARE_STATUS: HardwareStatus = {
   readerPresent: false,
   cardPresent: false,
@@ -124,8 +174,8 @@ export class KillAgentClient {
   }
 
   /**
-   * Abre la conexión WebSocket contra `KILLAgent` (`ws://` con fallback automático a `wss://`
-   * cuando no hay URL personalizada) y espera el mensaje inicial `CONNECTION_ESTABLISHED`.
+   * Abre la conexión WebSocket contra `KILLAgent` con descubrimiento bidireccional (`ws://` <-> `wss://`)
+   * en loopback y caché del esquema exitoso en `localStorage` para evitar intentos fallidos repetidos.
    */
   public connect(): Promise<HardwareStatus> {
     this.isExplicitlyClosed = false;
@@ -142,26 +192,43 @@ export class KillAgentClient {
       return Promise.resolve(this.currentHardwareStatus);
     }
 
-    const useFallback =
-      !ENV.HAS_CUSTOM_KILLAGENT_URL && this.endpoint === ENV.KILL_AGENT_WS_URL;
+    const primary = normalizeLoopbackUrl(this.endpoint);
+    const alternate = resolveLoopbackAlternateEndpoint(primary);
+    const allowedCandidates = alternate ? [primary, alternate] : [primary];
+    const cachedPreferred = alternate
+      ? readCachedPreferredEndpoint(allowedCandidates)
+      : null;
 
-    const connectFlow = this.openSocketAttempt(this.endpoint).catch(async (primaryErr: unknown) => {
-      if (this.isExplicitlyClosed || !useFallback) {
-        throw primaryErr;
-      }
-      if (
-        primaryErr instanceof Error &&
-        primaryErr.message.includes('ALLOWED_ORIGINS')
-      ) {
-        throw primaryErr;
-      }
-      return this.openSocketAttempt(ENV.KILL_AGENT_WSS_FALLBACK_URL);
-    }).catch((finalErr: unknown) => {
-      if (!this.isExplicitlyClosed) {
-        this.scheduleReconnect();
-      }
-      throw finalErr;
-    });
+    const candidates =
+      alternate && cachedPreferred === alternate
+        ? [alternate, primary]
+        : allowedCandidates;
+
+    const attemptAndCache = (target: string): Promise<HardwareStatus> =>
+      this.openSocketAttempt(target).then((status) => {
+        persistPreferredEndpoint(target);
+        return status;
+      });
+
+    const connectFlow = attemptAndCache(candidates[0])
+      .catch(async (primaryErr: unknown) => {
+        if (this.isExplicitlyClosed || candidates.length < 2) {
+          throw primaryErr;
+        }
+        if (
+          primaryErr instanceof Error &&
+          primaryErr.message.includes('ALLOWED_ORIGINS')
+        ) {
+          throw primaryErr;
+        }
+        return attemptAndCache(candidates[1]);
+      })
+      .catch((finalErr: unknown) => {
+        if (!this.isExplicitlyClosed) {
+          this.scheduleReconnect();
+        }
+        throw finalErr;
+      });
 
     this.inFlightConnectPromise = connectFlow.finally(() => {
       this.inFlightConnectPromise = null;

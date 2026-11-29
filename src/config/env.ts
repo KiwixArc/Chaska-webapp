@@ -18,11 +18,13 @@ export const ENV = {
    * Endpoint Loopback estricto para el daemon local KILLAgent.
    * Según la especificación W3C Secure Contexts, las páginas servidas sobre HTTPS en producción
    * tienen permitido conectarse directamente a ws://127.0.0.1:3000 sin requerir certificados autofirmados.
+   * El cliente realiza descubrimiento bidireccional (ws <-> wss) sobre loopback y recuerda el esquema exitoso.
    */
   KILL_AGENT_WS_URL: customKillAgentUrl || 'ws://127.0.0.1:3000',
 
   /**
-   * Endpoint alternativo WSS si KILLAgent fue configurado explícitamente con KILLAGENT_SECURE_WSS=true
+   * Endpoint alternativo WSS cuando KILLAgent se ejecuta con KILLAGENT_SECURE_WSS=true
+   * (usado en el descubrimiento bidireccional automático sobre loopback).
    */
   KILL_AGENT_WSS_FALLBACK_URL: 'wss://127.0.0.1:3000',
 
