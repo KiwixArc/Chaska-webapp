@@ -180,15 +180,30 @@ export const documentViewerService = {
     return response.data;
   },
 
-  /** Prepara el digest PAdES-LTV de la versión antes de invocar al chip DNIe vía `KILLAgent` (`POST .../signatures/prepare`). */
+  /**
+   * Prepara el digest PAdES-BASELINE-LT (`ETSI.CAdES.detached`) de la versión antes de invocar al chip DNIe vía `KILLAgent`
+   * (`POST /api/v1/document-versions/{versionId}/signatures/prepare`).
+   *
+   * Contrato M3 Fail-Closed: exige `signerCertificatePem` obligatorio para garantizar que el 100%
+   * de las firmas emitidas utilicen `ETSI.CAdES.detached` sin caída a `adbe.pkcs7.detached`.
+   */
   async prepareDigitalSignature(
     versionId: string,
     payload: PrepareDigitalSignatureRequest,
     confidentiality?: DocumentConfidentiality
   ): Promise<PreparedDigitalSignatureResponse> {
+    const normalizedPem = payload.signerCertificatePem?.trim();
+    if (!normalizedPem) {
+      throw new Error(
+        'No se pudo recuperar el certificado de firma digital (No Repudio) de su DNIe 3.0. Verifique que el certificado de firma esté activo en su tarjeta e inténtelo nuevamente.'
+      );
+    }
     const response = await apiClient.post<PreparedDigitalSignatureResponse>(
       `/api/v1/document-versions/${encodeURIComponent(versionId)}/signatures/prepare`,
-      payload,
+      {
+        ...payload,
+        signerCertificatePem: normalizedPem,
+      },
       {
         targetSensitivity: toResourceSensitivity(confidentiality),
       }

@@ -377,11 +377,12 @@ export class KillAgentClient {
   }
 
   /**
-   * Consulta no interactiva del certificado de firma cacheado en KILLAgent (GET_SIGNING_CERTIFICATE).
-   * Retorna `null` de forma segura si el agente no soporta el mensaje, no tiene certificado cacheado o expira el timeout.
+   * Consulta no interactiva del certificado de firma `FIR` (`nonRepudiation`, ranura 1) en `KILLAgent` (`GET_SIGNING_CERTIFICATE`).
+   * Retorna `SigningCertificateResponse` (con `certificatePem: null` si el middleware PKCS#11 requiere autenticación previa con PIN)
+   * o `null` de forma segura si el socket no está conectado o expira el timeout.
    */
-  public async getCachedSigningCertificate(
-    timeoutMs = 2500
+  public async getSigningCertificate(
+    timeoutMs = 5000
   ): Promise<SigningCertificateResponse | null> {
     if (!this.isConnected()) {
       return null;
@@ -409,10 +410,8 @@ export class KillAgentClient {
         (typeof nestedPayload?.certificatePem === 'string'
           ? nestedPayload.certificatePem
           : null);
-
-      if (!rawPem || !rawPem.trim()) {
-        return null;
-      }
+      const normalizedPem =
+        typeof rawPem === 'string' && rawPem.trim().length > 0 ? rawPem.trim() : null;
 
       const rawDni =
         response.certificateDni ??
@@ -427,13 +426,23 @@ export class KillAgentClient {
 
       return {
         requestId: response.requestId || requestId,
-        certificatePem: rawPem,
+        certificatePem: normalizedPem,
         certificateDni: rawDni,
         certificateSerialNumber: rawSerial,
       };
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Alias de compatibilidad que retorna la respuesta solo cuando `certificatePem` está presente en caché de `KILLAgent`.
+   */
+  public async getCachedSigningCertificate(
+    timeoutMs = 5000
+  ): Promise<SigningCertificateResponse | null> {
+    const response = await this.getSigningCertificate(timeoutMs);
+    return response?.certificatePem ? response : null;
   }
 
   /**

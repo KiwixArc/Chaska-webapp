@@ -34,6 +34,7 @@ interface KillAgentContextValue {
   clearError: () => void;
   retryConnection: () => Promise<HardwareStatus | null>;
   queryHardwareStatus: () => Promise<HardwareStatus | null>;
+  getSigningCertificate: (timeoutMs?: number) => Promise<SigningCertificateResponse | null>;
   getCachedSigningCertificate: (timeoutMs?: number) => Promise<SigningCertificateResponse | null>;
   signAuthChallenge: (
     nonce: string,
@@ -151,6 +152,20 @@ export const KillAgentProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, [client]);
 
+  const getSigningCertificate = useCallback(
+    async (timeoutMs?: number): Promise<SigningCertificateResponse | null> => {
+      if (!client.isConnected()) {
+        return null;
+      }
+      try {
+        return await client.getSigningCertificate(timeoutMs);
+      } catch {
+        return null;
+      }
+    },
+    [client]
+  );
+
   const getCachedSigningCertificate = useCallback(
     async (timeoutMs?: number): Promise<SigningCertificateResponse | null> => {
       if (!client.isConnected()) {
@@ -232,6 +247,7 @@ export const KillAgentProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       clearError,
       retryConnection,
       queryHardwareStatus,
+      getSigningCertificate,
       getCachedSigningCertificate,
       signAuthChallenge,
       signDocumentDigest,
@@ -248,6 +264,7 @@ export const KillAgentProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       clearError,
       retryConnection,
       queryHardwareStatus,
+      getSigningCertificate,
       getCachedSigningCertificate,
       signAuthChallenge,
       signDocumentDigest,
