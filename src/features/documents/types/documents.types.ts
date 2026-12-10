@@ -230,7 +230,7 @@ export interface CreateSignatureSlotRequest {
 
 export interface PrepareDigitalSignatureRequest {
   slotId?: string | null;
-  signerCertificatePem?: string | null;
+  signerCertificatePem: string;
 }
 
 export interface PreparedDigitalSignatureResponse {

@@ -23,12 +23,13 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../../core/api/apiError';
 import { useAuth } from '../../../core/auth/AuthProvider';
 import { useAuthorizationPolicy } from '../../../core/auth/useAuthorizationPolicy';
 import { useKillAgent } from '../../../core/hardware/KillAgentProvider';
 import { isAbortError, isKillAgentError } from '../../../core/hardware/killAgentClient';
+import { authService } from '../../iam/services/authService';
 import { organizationQueryKeys } from '../../organization/hooks/useOrganizationQueries';
 import { documentViewerService, isUuid } from '../services/documentViewerService';
 import { recordDocumentService } from '../services/recordDocumentService';
@@ -345,7 +346,9 @@ function formatKillAgentError(err: unknown): {
  * - Carga de historial de versiones (`getDocumentVersions`), resumen PKI (`getViewerSummary`)
  *   y binario PDF protegido (`getDocumentContentBlob` con `X-Target-Sensitivity` y soporte 428 Step-Up).
  * - Marca de agua dinámica de trazabilidad ({@link DocumentWatermarkOverlay}) sobre el lienzo PDF.
- * - Flujo de firma electrónica con DNIe 3.0 en 3 pasos: `prepareDigitalSignature` ->
+ * - Flujo de firma electrónica PAdES-BASELINE-LT (`ETSI.CAdES.detached`) fail-closed con DNIe 3.0:
+ *   recuperación obligatoria del certificado `FIR` (`getSigningCertificate` + precarga automática vía
+ *   `reauth-challenges` / `signAuthChallenge` si `KILLAgent` fue reiniciado) -> `prepareDigitalSignature` ->
  *   `KillAgentProvider.signDocumentDigest` (PIN nativo) -> `executeDigitalSignature`.
  * - Creación/rechazo de espacios de firma (`SignatureSlot`) y carga de nuevas versiones ({@link UploadDocumentModal}).
  */
@@ -390,7 +393,8 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
     isConnected: isKillAgentConnected,
     hardwareStatus,
     isCardReady: isKillAgentCardReady,
-    getCachedSigningCertificate,
+    getSigningCertificate,
+    signAuthChallenge,
     signDocumentDigest,
     retryConnection,
     queryHardwareStatus,
@@ -399,6 +403,7 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
 
   const isCardReady = isKillAgentCardReady || isCardReadyProp;
   const isRealDocument = isUuid(document.documentId);
+  const signingAbortRef = useRef<AbortController | null>(null);
 
   const [activeVersionId, setActiveVersionId] = useState<string | null>(
     initialVersionId
@@ -540,6 +545,12 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
       }
     };
   }, [pdfUrl]);
+
+  useEffect(() => {
+    return () => {
+      signingAbortRef.current?.abort();
+    };
+  }, []);
 
   const viewerSummary = useMemo(() => {
     if (!caps.canView || !isRealDocument) return null;
@@ -763,22 +774,65 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
       return;
     }
 
+    signingAbortRef.current?.abort();
+    const signingAbortController = new AbortController();
+    signingAbortRef.current = signingAbortController;
+    const { signal } = signingAbortController;
+
     setSigningTargetSlotId(targetSlot?.slotId ?? null);
     setSigningPhase('WAITING_PIN');
 
     try {
-      const cachedCert = await getCachedSigningCertificate().catch(() => null);
+      // M3 Fail-Closed Paso 1: Consultar certificado FIR (No Repudio, ranura 1) precargado en KILLAgent
+      let signingCert = await getSigningCertificate();
+      if (signal.aborted) {
+        throw new DOMException('Operación cancelada en KILLAgent.', 'AbortError');
+      }
+
+      let signerCertificatePem = signingCert?.certificatePem?.trim() || null;
+
+      // M3 Fail-Closed Paso 2: Si KILLAgent fue reiniciado a mitad de sesión y idplug-pkcs11.dll
+      // bloquea lecturas PKCS#11 sin PIN (certificatePem === null), ejecutar re-autenticación con
+      // signingIntent Ed25519 del backend para que KILLAgent autentique con PIN y precargue el certificado FIR.
+      if (!signerCertificatePem) {
+        await authService.executeHardwarePinReauth(signAuthChallenge, {
+          timeoutMs: 31_500,
+          operationTitle: 'Precarga de Certificado de Firma DNIe',
+          operationDescription:
+            'Ingrese el PIN de su DNIe para habilitar su certificado digital de No Repudio (FIR) antes de preparar la firma PAdES.',
+          signal,
+        });
+        if (signal.aborted) {
+          throw new DOMException('Operación cancelada en KILLAgent.', 'AbortError');
+        }
+
+        signingCert = await getSigningCertificate();
+        if (signal.aborted) {
+          throw new DOMException('Operación cancelada en KILLAgent.', 'AbortError');
+        }
+        signerCertificatePem = signingCert?.certificatePem?.trim() || null;
+      }
+
+      // M3 Fail-Closed Paso 3: Si aun así certificatePem sigue ausente, abortar sin llamar jamás a /signatures/prepare
+      if (!signerCertificatePem) {
+        throw new Error(
+          'No se pudo recuperar el certificado de firma digital (No Repudio) de su DNIe 3.0. Verifique que el certificado de firma esté activo en su tarjeta e inténtelo nuevamente.'
+        );
+      }
+
       const preparePayload: PrepareDigitalSignatureRequest = {
         slotId: targetSlot?.slotId ?? null,
-        ...(cachedCert?.certificatePem
-          ? { signerCertificatePem: cachedCert.certificatePem }
-          : {}),
+        signerCertificatePem,
       };
       const prepared = await documentViewerService.prepareDigitalSignature(
         effectiveVersionId,
         preparePayload,
         effectiveConfidentiality
       );
+      if (signal.aborted) {
+        throw new DOMException('Operación cancelada en KILLAgent.', 'AbortError');
+      }
+
       const resolvedSlotId = prepared.slotId ?? targetSlot?.slotId ?? null;
       const digestToSign = prepared.preparedDocumentHash || activeDocHash;
 
@@ -789,6 +843,9 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
         signerRole: targetSlot?.signatureRole ?? 'APPROVER',
         ...(prepared.signingIntent ? { signingIntent: prepared.signingIntent } : {}),
       });
+      if (signal.aborted) {
+        throw new DOMException('Operación cancelada en KILLAgent.', 'AbortError');
+      }
 
       setSigningPhase('SUBMITTING');
 
@@ -819,6 +876,9 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
       const formatted = formatKillAgentError(err);
       setActionFeedback(formatted);
     } finally {
+      if (signingAbortRef.current === signingAbortController) {
+        signingAbortRef.current = null;
+      }
       setSigningPhase('IDLE');
       setSigningTargetSlotId(null);
     }
@@ -1697,7 +1757,10 @@ const DocumentViewerModalContent: React.FC<DocumentViewerModalContentProps> = ({
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      onClick={() => cancelActiveOperation()}
+                      onClick={() => {
+                        signingAbortRef.current?.abort();
+                        cancelActiveOperation();
+                      }}
                       className="px-2.5 py-1 rounded-md border border-blue-300 bg-white hover:bg-blue-100 text-[11px] font-semibold text-blue-900 cursor-pointer"
                     >
                       Cancelar firma

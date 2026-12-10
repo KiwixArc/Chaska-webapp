@@ -1,4 +1,9 @@
 import { apiClient } from '../../../core/api/apiClient';
+import { tokenStore } from '../../../core/auth/tokenStore';
+import type {
+  AuthChallengePayload,
+  SignAuthChallengeOptions,
+} from '../../../core/hardware/killAgent.types';
 import type {
   AuthenticatedSessionResource,
   ChallengeResource,
@@ -37,7 +42,7 @@ export const authService = {
   },
 
   /**
-   * Revalidación de Hardware en Sesión Activa: Emisión de Desafío Nonce
+   * Revalidación de Hardware en Sesión Activa: Emisión de Desafío Nonce con `signingIntent` Ed25519
    * POST /api/v1/authentication/reauth-challenges
    */
   async issueReauthChallenge(): Promise<ChallengeResource> {
@@ -59,6 +64,33 @@ export const authService = {
       payload
     );
     return data;
+  },
+
+  /**
+   * Ejecuta un reto de re-autenticación hardware autenticado con `signingIntent` Ed25519 del backend
+   * (`POST /api/v1/authentication/reauth-challenges` -> `KILLAgent.signAuthChallenge`).
+   *
+   * Reutilizado tanto por Step-Up PIN (HTTP 428) como por el flujo de preparación de firma PAdES (M3)
+   * cuando `KILLAgent` fue reiniciado en medio de una sesión activa y necesita autenticar con PIN
+   * para precargar en RAM el certificado `FIR` (`nonRepudiation`, ranura 1).
+   */
+  async executeHardwarePinReauth(
+    signChallengeFn: (
+      nonce: string,
+      options?: number | SignAuthChallengeOptions
+    ) => Promise<AuthChallengePayload>,
+    options?: Omit<SignAuthChallengeOptions, 'signingIntent'>
+  ): Promise<{ challenge: ChallengeResource; signed: AuthChallengePayload }> {
+    const challenge = await this.issueReauthChallenge();
+    if (options?.signal?.aborted) {
+      throw new DOMException('Operación cancelada en KILLAgent.', 'AbortError');
+    }
+    const signed = await signChallengeFn(challenge.nonce, {
+      ...options,
+      ...(challenge.signingIntent ? { signingIntent: challenge.signingIntent } : {}),
+    });
+    tokenStore.markStepUpVerified();
+    return { challenge, signed };
   },
 };
 

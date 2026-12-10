@@ -314,17 +314,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, [resetLockState]);
 
-  // 2. Registrar manejador Step-Up PIN (428 Precondition Required)
+  // 2. Registrar manejador Step-Up PIN (428 Precondition Required) con signingIntent Ed25519
   useEffect(() => {
     tokenStore.registerStepUpPinHandler(async () => {
       if (hardwareLockStatusRef.current !== 'UNLOCKED') {
         return false;
       }
       try {
-        const stepUpNonce = Array.from(crypto.getRandomValues(new Uint8Array(32)))
-          .map((b) => b.toString(16).padStart(2, '0'))
-          .join('');
-        await signAuthChallenge(stepUpNonce, {
+        await authService.executeHardwarePinReauth(signAuthChallenge, {
           operationTitle: "Validación de Seguridad Ch'asca",
           operationDescription:
             'Revalidación de PIN requerida para completar la operación solicitada.',
